@@ -1,37 +1,24 @@
 {% extends "base.html" %}
-{% from "partials/macros.html" import page_intro, finding_table with context %}
-{% block title %}{{ _('VAT & deadlines') }}{% endblock %}
+{% from "partials/macros.html" import info, finding_rows, deadlines with context %}
+{% block title %}{{ _('VAT') }}{% endblock %}
 {% block content %}
-<div class="page-head"><div><h1>{{ _('VAT & deadlines') }}</h1><div class="sub">{{ _('Monthly VAT from the books next to what myDATA holds, and the deadlines of the coming weeks.') }}</div></div></div>
-{{ page_intro(_('The tax authority pre-fills and cross-checks the VAT return from myDATA. A difference between the books and myDATA is a question before it is a fine. <b>Try:</b> a month with a difference, then the findings of that month.')) }}
-<div class="panel" style="margin-bottom:20px">
-  <div class="panel-head"><h2>{{ _('Deadlines') }}</h2></div>
-  <div class="table-wrap" tabindex="0"><table class="cal">
-    <thead><tr><th>{{ _('Due') }}</th><th>{{ _('Obligation') }}</th><th>{{ _('What the data say') }}</th><th>{{ _('State') }}</th></tr></thead>
-    <tbody>
-    {% for o in cal %}
-      <tr><td class="due">{{ o.due|dt }}</td><td class="wrap">{{ o.el if lang == 'el' else o.en }}</td><td class="wrap">{{ o.note_el if lang == 'el' else o.note_en }}</td>
-          <td>{% if o.state == 'issue' %}{% if o.link %}<a class="sev high" href="{{ prefix }}{{ o.link }}">{{ _('to fix') }}</a>{% else %}<span class="sev high">{{ _('to fix') }}</span>{% endif %}{% elif o.state == 'ok' %}<span class="sev ok">{{ _('ready') }}</span>{% else %}<span class="muted">{{ _('calendar') }}</span>{% endif %}</td></tr>
-    {% endfor %}
-    </tbody>
-  </table></div>
-</div>
-<div class="panel" style="margin-bottom:20px">
-  <div class="panel-head"><h2>{{ _('VAT per month: books against myDATA') }}</h2><span class="hint">{{ _('intra-EU acquisitions: reverse charge, declared on both sides') }}</span></div>
+<div class="page-head"><h1>{{ _('VAT') }}</h1></div>
+<div class="panel">
+  <div class="panel-head"><h2>{{ _('Books against myDATA') }}{{ info(_('Output VAT: sales less credit notes. Input VAT: domestic purchases less supplier credit notes. Cancelled documents are left out. An indication for the accountant, not the return.')) }}</h2></div>
   <div class="table-wrap" tabindex="0"><table>
-    <thead><tr><th>{{ _('Month') }}</th><th class="num">{{ _('Output VAT') }}<span class="sub">{{ _('books') }}</span></th><th class="num">{{ _('Input VAT') }}<span class="sub">{{ _('books') }}</span></th><th class="num">{{ _('Payable') }}<span class="sub">{{ _('books') }}</span></th><th class="num">{{ _('Payable') }}<span class="sub">myDATA</span></th><th class="num">{{ _('Difference') }}</th><th class="num">{{ _('Reverse charge') }}<span class="sub">{{ _('books') }} / myDATA</span></th></tr></thead>
+    <thead><tr><th>{{ _('Month') }}</th><th class="num">{{ _('Output VAT') }}</th><th class="num">{{ _('Input VAT') }}</th><th class="num">{{ _('Payable') }}</th><th class="num">{{ _('Payable') }}, myDATA</th><th class="num">{{ _('Difference') }}</th><th class="num">{{ _('Reverse charge') }}</th><th class="num">{{ _('Reverse charge') }}, myDATA</th></tr></thead>
     <tbody>
     {% for r in rows|reverse %}
       <tr {% if r.diff|abs > 1 or r.rc_diff|abs > 1 %}class="is-blocked"{% endif %}>
         <td><a href="{{ prefix }}/findings?month={{ r.month }}">{{ r.month|month }}</a></td>
-        <td class="num">{{ r.out_books|money }}</td><td class="num">{{ r.in_books|money }}</td><td class="num"><b>{{ r.payable_books|money }}</b></td><td class="num">{{ r.payable_md|money }}</td>
-        <td class="num {% if r.diff|abs > 1 %}t-error{% endif %}">{{ r.diff|money if r.diff|abs > 0.005 else '—' }}</td>
-        <td class="num {% if r.rc_diff|abs > 1 %}t-error{% endif %}">{{ r.rc_books|money }} / {{ r.rc_md|money }}</td>
+        <td class="num">{{ r.out_books|money }}</td><td class="num">{{ r.in_books|money }}</td><td class="num">{{ r.payable_books|money }}</td><td class="num">{{ r.payable_md|money }}</td>
+        <td class="num {% if r.diff|abs > 1 %}t-error{% endif %}">{{ r.diff|money if r.diff|abs > 0.005 else '' }}</td>
+        <td class="num">{{ r.rc_books|money if r.rc_books else '' }}</td><td class="num {% if r.rc_diff|abs > 1 %}t-error{% endif %}">{{ r.rc_md|money if r.rc_md or r.rc_books else '' }}</td>
       </tr>
     {% endfor %}
     </tbody>
   </table></div>
-  <div class="panel-body basis"><p>{{ _('Output VAT: sales invoices less credit notes, cancelled documents left out. Input VAT: domestic purchase invoices less supplier credit notes. This is an indication for the accountant: the return also carries adjustments, the credit carried forward and items outside these documents.') }}</p></div>
 </div>
-<div class="panel"><div class="panel-head"><h2>{{ _('VAT and compliance findings') }}</h2></div>{{ finding_table(issues, true) }}</div>
+<div class="panel"><div class="panel-head"><h2>{{ _('Deadlines') }}</h2></div>{{ deadlines(cal) }}</div>
+<div class="panel"><div class="panel-head"><h2>{{ _('VAT and compliance findings') }}</h2></div>{{ finding_rows(issues) }}</div>
 {% endblock %}

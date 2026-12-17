@@ -83,7 +83,7 @@ def test_bank_search_and_account_filter(page):
     page.select_option("select[name=account]", "3")  # submits by itself
     page.wait_for_url("**account=3**")
     accounts = set(page.locator("tr[id^=t] td:nth-child(2)").all_inner_texts())
-    assert accounts == {"Επιταγών"} and page.locator(".queue-tabs [aria-current]").inner_text() == "Με εύρημα"
+    assert accounts == {"Επιταγών"} and page.locator("main .tabs [aria-current]").inner_text() == "Με εύρημα"
 
 
 def test_language_switch_stays_on_the_filtered_list(page):
@@ -96,7 +96,7 @@ def test_language_switch_stays_on_the_filtered_list(page):
 
 def test_from_a_finding_to_the_document_and_the_customer(page):
     page.goto("/findings?rule=S01")
-    link = page.locator("td.msg a[href*='/doc/']").first
+    link = page.locator("main td a[href*='/doc/']").first
     code = link.inner_text()
     link.click()
     assert page.locator("h1").inner_text().startswith(code)
@@ -107,14 +107,15 @@ def test_from_a_finding_to_the_document_and_the_customer(page):
 def test_excel_download_follows_the_filter(page):
     page.goto("/findings?area=bank")
     with page.expect_download() as d:
-        page.click("text=Λήψη για Excel")
+        page.click("a:text-is('Excel')")
     lines = d.value.path().read_text(encoding="utf-8-sig").splitlines()
     assert len(lines) > 1 and all(ln.startswith("B") for ln in lines[1:])
 
 
 def test_assistant_tool_runs(page):
     page.goto("/assistant")
-    page.click(".tool-list button:has-text('obligations')")
+    page.select_option("select[name=tool]", "obligations")
+    page.click(".filters button")
     assert "VAT return" in page.locator("pre.tool-out").last.inner_text()
 
 
@@ -126,5 +127,33 @@ def test_run_and_new_data_buttons(page):
     assert page.locator(".figure .v").first.inner_text() == before
     page.click("text=Νέα δεδομένα")
     page.wait_for_load_state()
+    page.goto("/how-it-works")
     found, planted = page.locator(".verified").inner_text().split(":")[1].split("/")
     assert found.strip() == planted.strip()
+
+
+def test_descriptions_show_on_hover_and_keyboard_only(page):
+    page.goto("/findings?rule=S01")
+    tip = page.locator("#tip")
+    host = page.locator("td .about").first
+    assert not tip.is_visible()
+    host.hover()
+    tip.wait_for(state="visible")
+    assert "MARK" in tip.inner_text() and host.get_attribute("aria-describedby") == "tip"
+    page.keyboard.press("Escape")
+    assert not tip.is_visible()
+    page.mouse.move(0, 0)
+    page.locator(".filters select").last.focus()
+    for _ in range(3):  # the table, then the first finding
+        page.keyboard.press("Tab")
+        if tip.is_visible():
+            break
+    assert tip.is_visible()
+
+
+def test_descriptions_stay_inside_the_screen_on_a_phone(page):
+    page.set_viewport_size({"width": 390, "height": 844})
+    page.goto("/findings?area=bank")
+    page.locator("td .about").first.click()
+    box = page.locator("#tip").bounding_box()
+    assert box["x"] >= 0 and box["x"] + box["width"] <= 390

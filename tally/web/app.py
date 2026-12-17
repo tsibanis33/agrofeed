@@ -167,6 +167,19 @@ def severities(rules: str | None) -> set[str]:
     return {RULES[r].severity for r in rules.split(",")} if rules else set()
 
 
+HOW = {"mark": ("MARK", "MARK"), "number": ("αριθμό", "number"), "afm+number": ("ΑΦΜ και αριθμό", "tax number and number"),
+       "number+amount": ("αριθμό και ποσό", "number and amount"), "amount+date": ("ποσό και ημερομηνία", "amount and date"),
+       "amount+date+evidence": ("ποσό, ημερομηνία και στοιχεία πληρωτή", "amount, date and payer details"),
+       "amount-fee": ("ποσό μείον έξοδα τράπεζας", "amount less a bank fee"), "cheque": ("αριθμό επιταγής", "cheque number"),
+       "cheque_returned": ("επιστροφή επιταγής", "returned cheque"), "own_transfer": ("μεταφορά μεταξύ λογαριασμών", "own transfer"),
+       "charges": ("έξοδα μήνα", "the month's charges"), "charges_current_month": ("έξοδα, ο μήνας δεν έκλεισε", "charges, month not closed"),
+       "charges_unbooked": ("έξοδα χωρίς καταχώρηση", "charges, not booked")}
+
+
+def how_label(how: str) -> str:
+    return loc(HOW.get(how, (how, how)), "")
+
+
 def kind_label(k: str) -> str:
     return loc(views.KIND_LABEL[k], "")
 
@@ -182,13 +195,12 @@ def qs(request: Request, **kw) -> str:
 
 templates.env.filters.update({"num": num, "money": money, "kmoney": kmoney, "dt": dt, "month": month_label})
 templates.env.globals.update({"_": _, "loc": loc, "rule_title": rule_title, "RULES": RULES, "AREAS": AREAS, "settings": settings,
-                              "kind_label": kind_label, "severities": severities, "qs": qs})
+                              "kind_label": kind_label, "severities": severities, "how_label": how_label, "qs": qs})
 
 
 def render(request: Request, name: str, status_code: int = 200, **ctx):
     ctx.update(request=request, path=route_path(request), prefix=prefix_of(request), DEMO_MODE=settings.demo_mode, lang=LANG.get(),
                company=settings.company_name if LANG.get() == "el" else settings.company_name_en, as_of=settings.as_of)
-    ctx.setdefault("verified", views_verified())
     resp = templates.TemplateResponse(request, name, ctx, status_code=status_code)
     if request.query_params.get("lang") in ("el", "en"):
         resp.set_cookie("lang", request.query_params["lang"], max_age=3600 * 24 * 365, samesite="lax")
@@ -234,8 +246,8 @@ async def bad_input(request: Request, exc: RequestValidationError):
 def today(request: Request):
     if (r := need_data(request)):
         return r
-    return render(request, "today.html", k=views.kpis(), areas=views.by_area(), top=views.findings(limit=12),
-                  cal=views.obligations(), accounts=views.bank_accounts(), flows=views.sales_by_month()[-12:])
+    return render(request, "today.html", k=views.kpis(), areas=views.by_area(), top=views.findings(limit=10),
+                  cal=views.obligations(), accounts=views.bank_accounts())
 
 
 @app.get("/overview", response_class=HTMLResponse, include_in_schema=False)
@@ -243,7 +255,7 @@ def overview(request: Request):
     if (r := need_data(request)):
         return r
     from ..domain.overview import overview as ov
-    return render(request, "overview.html", ov=ov())
+    return render(request, "overview.html", ov=ov(), flows=views.sales_by_month()[-12:])
 
 
 @app.get("/sales", response_class=HTMLResponse, include_in_schema=False)
@@ -251,7 +263,7 @@ def sales(request: Request, q: str | None = None, status: str | None = None, mon
     if (r := need_data(request)):
         return r
     return render(request, "documents.html", kind="sales", rows=views.documents("sales", q, status, month), q=q, status=status, month=month,
-                  counts=views.doc_counts("sales"), months=views.months_available(), summary=[s for s in views.finding_summary() if s["area"] == "sales"])
+                  counts=views.doc_counts("sales"), months=views.months_available())
 
 
 @app.get("/purchases", response_class=HTMLResponse, include_in_schema=False)
@@ -259,8 +271,7 @@ def purchases(request: Request, q: str | None = None, status: str | None = None,
     if (r := need_data(request)):
         return r
     return render(request, "documents.html", kind="purchases", rows=views.documents("purchases", q, status, month), q=q, status=status,
-                  month=month, counts=views.doc_counts("purchases"), months=views.months_available(),
-                  summary=[s for s in views.finding_summary() if s["area"] == "purchases"])
+                  month=month, counts=views.doc_counts("purchases"), months=views.months_available())
 
 
 @app.get("/doc/{findoc}", response_class=HTMLResponse, include_in_schema=False)
@@ -288,7 +299,7 @@ def bank(request: Request, account: OptionalId = None, status: str | None = None
     if (r := need_data(request)):
         return r
     return render(request, "bank.html", accounts=views.bank_accounts(), rows=views.bank_lines(account, status, q, month), account=account,
-                  status=status, q=q, month=month, months=views.months_available(), flows=views.bank_flows(),
+                  status=status, q=q, month=month, months=views.months_available(),
                   issues=views.findings(area="bank"))
 
 
@@ -315,7 +326,7 @@ def findings_page(request: Request, area: str | None = None, rule: str | None = 
     if (area and area not in AREAS) or (rule and rule not in RULES):
         raise HTTPException(404)
     return render(request, "findings.html", rows=views.findings(area=area or None, rule=rule or None, month=month or None), area=area, rule=rule,
-                  month=month, summary=views.finding_summary())
+                  month=month, summary=views.finding_summary(), areas=views.by_area(), months=views.months_available())
 
 
 @app.get("/search", response_class=HTMLResponse, include_in_schema=False)
@@ -346,7 +357,8 @@ def assistant(request: Request, tool: str | None = None, arg: str | None = None)
 def how_it_works(request: Request):
     if (r := need_data(request)):
         return r
-    return render(request, "how_it_works.html", tables=views.table_counts(), tests=howitworks.test_modules(), arch=howitworks.arch_svg(LANG.get()))
+    return render(request, "how_it_works.html", tables=views.table_counts(), tests=howitworks.test_modules(), arch=howitworks.arch_svg(LANG.get()),
+                  verified=views_verified())
 
 
 @app.get("/assumptions", response_class=HTMLResponse, include_in_schema=False)

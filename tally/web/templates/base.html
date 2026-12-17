@@ -11,29 +11,35 @@
 <link rel="icon" href="{{ prefix }}/static/favicon.svg?v={{ v }}" type="image/svg+xml">
 <link rel="icon" href="{{ prefix }}/static/favicon-32.png?v={{ v }}" type="image/png" sizes="32x32">
 <link rel="apple-touch-icon" href="{{ prefix }}/static/apple-touch-icon.png?v={{ v }}">
+<script src="{{ prefix }}/static/js/tip.js?v={{ v }}" defer></script>
 </head>
 <body>
 <header class="topbar">
   <div class="topbar-inner">
-    <a class="brand" href="{{ prefix }}/" title="{{ company }}">Tally</a>
+    <a class="brand" href="{{ prefix }}/">Tally</a>
     <nav class="nav" aria-label="{{ _('Sections') }}">
-      {% for href, label in [('/overview', _('Overview')), ('/', _('Today')), ('/sales', _('Sales')), ('/purchases', _('Purchases')), ('/bank', _('Bank')), ('/receivables', _('Receivables')), ('/vat', _('VAT & deadlines')), ('/findings', _('Findings')), ('/assistant', _('Assistant'))] %}
+      {% for href, label in [('/', _('Today')), ('/sales', _('Sales')), ('/purchases', _('Purchases')), ('/bank', _('Bank')), ('/receivables', _('Receivables')), ('/vat', _('VAT')), ('/findings', _('Findings')), ('/overview', _('Overview')), ('/assistant', _('Assistant'))] %}
         <a href="{{ prefix }}{{ href }}" {% if (href == '/' and path == '/') or (href != '/' and path.startswith(href)) %}aria-current="page"{% endif %}>{{ label }}</a>
       {% endfor %}
     </nav>
-    <div class="topbar-right lang">
+    <div class="lang">
       <a href="{{ qs(request, lang='el') }}" lang="el" aria-label="Ελληνικά" {% if lang == 'el' %}aria-current="true"{% endif %}>ΕΛ</a>
       <a href="{{ qs(request, lang='en') }}" lang="en" aria-label="English" {% if lang == 'en' %}aria-current="true"{% endif %}>EN</a>
     </div>
   </div>
 </header>
-{% if DEMO_MODE %}<div class="demo-banner" role="note">{{ _('Demo data. It resets every night, so changes made here do not last.') }}</div>{% endif %}
+{% if DEMO_MODE %}<div class="demo-banner" role="note">{{ _('Demo data, reset every night.') }}</div>{% endif %}
 <main>
 {% block content %}{% endblock %}
 </main>
 <footer class="foot">
-  <a href="{{ prefix }}/how-it-works">{{ _('How it works') }}</a> · <a href="{{ prefix }}/assumptions">{{ _('Assumptions') }}</a> · <a href="{{ prefix }}/made-to-fit">{{ _('Made to fit') }}</a> · <a href="{{ prefix }}/api/docs">API</a> · <a href="{{ prefix }}/search">{{ _('Search') }}</a>
-  <span class="muted">· {{ _('Synthetic data, no real company named.') }} {{ _('Data date') }} {{ as_of|dt }}</span>
+  <a href="{{ prefix }}/search">{{ _('Search') }}</a>
+  <a href="{{ prefix }}/how-it-works">{{ _('How it works') }}</a>
+  <a href="{{ prefix }}/assumptions">{{ _('Assumptions') }}</a>
+  <a href="{{ prefix }}/made-to-fit">{{ _('Made to fit') }}</a>
+  <a href="{{ prefix }}/api/docs">API</a>
+  <span class="end">{{ _('Fictional data') }}, {{ as_of|dt }}</span>
+  <form method="post" action="{{ prefix }}/new-data"><button type="submit" data-tip="{{ _('Replaces the books with another fictional year and other mistakes.') }}">{{ _('New data') }}</button></form>
 </footer>
 <script>document.querySelector('.nav [aria-current]')?.scrollIntoView({inline: 'center', block: 'nearest'});</script>
 </body>

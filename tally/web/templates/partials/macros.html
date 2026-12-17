@@ -1,24 +1,21 @@
-{% macro page_intro(text) %}<div class="page-intro"><span class="pi-k">{{ _('This page') }}</span><p>{{ text|safe }}</p></div>{% endmacro %}
+{% macro info(text) %}<button type="button" class="info" aria-label="{{ _('Description') }}" data-tip="{{ text }}"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="8" r="6.7"/><path d="M8 7.3v3.6M8 4.9v.1"/></svg></button>{% endmacro %}
 
-{% macro sev(s) %}<span class="tag {{ s }}">{{ {'high': _('serious'), 'medium': _('medium'), 'low': _('minor')}[s] }}</span>{% endmacro %}
+{% macro rules_tags(rules) %}{% if rules %}{% for r in rules.split(',') %}<a class="tag {{ RULES[r].severity }}" href="{{ prefix }}/findings?rule={{ r }}" data-tip="{{ rule_title(r) }}">{{ r }}</a>{% endfor %}{% endif %}{% endmacro %}
 
-{% macro rules_tags(rules) %}{% if rules %}{% for r in rules.split(',') %}<a class="tag {{ RULES[r].severity }}" href="{{ prefix }}/findings?rule={{ r }}" title="{{ rule_title(r) }}">{{ r }}</a>{% endfor %}{% endif %}{% endmacro %}
-
-{% macro finding_table(rows, show_area=false) %}
+{% macro finding_rows(rows, vat=true) %}
 {% if rows %}
 <div class="table-wrap" tabindex="0"><table>
-  <thead><tr><th>{{ _('Rule') }}</th>{% if show_area %}<th>{{ _('Area') }}</th>{% endif %}<th>{{ _('Date') }}</th><th>{{ _('What was found') }}</th><th class="num">{{ _('Amount') }}</th><th class="num">{{ _('VAT at risk') }}</th><th>{{ _('What to do') }}</th></tr></thead>
+  <thead><tr><th>{{ _('Rule') }}</th><th>{{ _('Finding') }}</th><th>{{ _('Document') }}</th><th>{{ _('Customer or supplier') }}</th><th>{{ _('Date') }}</th><th class="num">{{ _('Amount') }}</th>{% if vat %}<th class="num">{{ _('VAT at risk') }}</th>{% endif %}</tr></thead>
   <tbody>
   {% for f in rows %}
     <tr>
-      <td class="rule"><span class="tag {{ f.severity }}" title="{{ rule_title(f.rule) }}">{{ f.rule }}</span><span class="sub">{{ rule_title(f.rule) }}</span></td>
-      {% if show_area %}<td>{{ loc(AREAS[f.area], '') }}</td>{% endif %}
-      <td>{{ f.ref_date|dt }}</td>
-      <td class="msg">{{ loc(f, 'msg') }}
-        <span class="sub">{% if f.findoc %}<a href="{{ prefix }}/doc/{{ f.findoc }}">{{ f.fincode }}</a> {% endif %}{% if f.trdr %}<a href="{{ prefix }}/partner/{{ f.trdr }}">{{ f.trader }}</a>{% endif %}{% if f.bank_txn_id %}{% if f.findoc or f.trdr %} · {% endif %}<a href="{{ prefix }}/bank?status=issues#t{{ f.bank_txn_id }}">{{ _('bank line') }}</a>{% endif %}</span></td>
-      <td class="num">{{ f.amount|money if f.amount is not none else '—' }}</td>
-      <td class="num">{{ f.vat_at_risk|money if f.vat_at_risk else '—' }}</td>
-      <td class="act">{{ loc(f, 'action') }}</td>
+      <td class="fit"><span class="tag {{ f.severity }}">{{ f.rule }}</span></td>
+      <td><span class="about" tabindex="0" data-tip="{{ loc(f, 'msg') }}&#10;&#10;{{ loc(f, 'action') }}">{{ rule_title(f.rule) }}</span></td>
+      <td>{% if f.findoc %}<a href="{{ prefix }}/doc/{{ f.findoc }}">{{ f.fincode }}</a>{% elif f.bank_txn_id %}<a href="{{ prefix }}/bank?status=issues#t{{ f.bank_txn_id }}">{{ _('bank line') }}</a>{% endif %}</td>
+      <td class="cut">{% if f.trdr %}<a href="{{ prefix }}/partner/{{ f.trdr }}">{{ f.trader }}</a>{% endif %}</td>
+      <td>{{ f.ref_date|dt if f.ref_date else '' }}</td>
+      <td class="num">{{ f.amount|money if f.amount is not none else '' }}</td>
+      {% if vat %}<td class="num">{{ f.vat_at_risk|money if f.vat_at_risk else '' }}</td>{% endif %}
     </tr>
   {% endfor %}
   </tbody>
@@ -26,4 +23,8 @@
 {% else %}<div class="empty">{{ _('Nothing found here.') }}</div>{% endif %}
 {% endmacro %}
 
-{% macro verified_badge(verified) %}{% if verified %}<span class="verified" title="{{ _('The demo data carry mistakes planted on purpose; this counts how many the reconciliation found.') }}">✓ {{ _('Planted mistakes found') }}: {{ verified.found }} / {{ verified.planted }}</span>{% endif %}{% endmacro %}
+{% macro state(o) %}{% if o.state == 'issue' %}<span class="sev high">{{ _('to fix') }}</span>{% elif o.state == 'ok' %}<span class="sev ok">{{ _('ready') }}</span>{% endif %}{% endmacro %}
+
+{% macro deadlines(cal) %}<div class="table-wrap" tabindex="0"><table><tbody>
+{% for o in cal %}<tr><td class="fit">{{ o.due|dt }}</td><td class="wrap">{% set label = o.el if lang == 'el' else o.en %}{% set note = o.note_el if lang == 'el' else o.note_en %}{% if o.link %}<a href="{{ prefix }}{{ o.link }}" data-tip="{{ note }}">{{ label }}</a>{% else %}<span class="about" tabindex="0" data-tip="{{ note }}">{{ label }}</span>{% endif %}</td><td class="fit">{{ state(o) }}</td></tr>{% endfor %}
+</tbody></table></div>{% endmacro %}
