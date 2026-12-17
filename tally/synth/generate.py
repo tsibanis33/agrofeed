@@ -331,7 +331,7 @@ def generate(seed: int | None = None, as_of: date | None = None) -> dict:
                 g.docs.remove(cn)
                 continue
             ln = next(x for x in g.lines if x["FINDOC"] == s["FINDOC"])
-            g.line(cn, next(m for m in g.mtrl if m["MTRL"] == ln["MTRL"]), round(ln["QTY1"] * rng.uniform(0.04, 0.15), 1) or 0.5,
+            g.line(cn, next(m for m in g.mtrl if m["MTRL"] == ln["MTRL"]), round(ln["QTY1"] * rng.uniform(0.04, 0.15), 1) or min(0.5, ln["QTY1"]),
                    ln["PRICE"], ln["VATPRC"])
             credits.append(cn)
     # S09: a credit note that names no invoice
@@ -887,14 +887,14 @@ def _clean(rows: list[dict]) -> list[dict]:
 
 
 def _write(g: Gen) -> None:
-    db.create_schema()
     tables = [
         ("COMPANY", [dict(COMPANY=1, NAME=settings.company_name, AFM=settings.company_afm, IRSDATA="ΦΑΕ Λάρισας", CITY=settings.company_city)]),
         ("TRDR", _clean(g.trdr)), ("MTRL", _clean(g.mtrl)), ("FINDOC", _clean(sorted(g.docs, key=lambda x: x["FINDOC"]))),
         ("MTRLINES", _clean(g.lines)), ("TRDTRNMATCH", _clean(g.match)), ("mydata_doc", _clean(g.md)),
         ("bank_account", g.accounts), ("bank_txn", sorted(g.bank, key=lambda t: (t["booked_on"], t["id"]))), ("planted", g.planted),
     ]
-    with db.engine.begin() as conn:
+    with db.write() as conn:
+        db.create_schema()
         for name, rows in tables:
             if not rows:
                 continue

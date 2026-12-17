@@ -4,16 +4,26 @@ from __future__ import annotations
 import csv
 import io
 from datetime import date
-from typing import Literal
+from typing import Annotated, Literal
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Path, Query
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
+from .. import db
 from ..domain import views
 from ..domain.rules import RULES
 
-router = APIRouter(prefix="/api/v1", tags=["tally"])
+
+def _need_data() -> None:
+    if not db.has_data():
+        raise HTTPException(503, "No data yet. Run `tally seed` first.")
+
+
+router = APIRouter(prefix="/api/v1", tags=["tally"], dependencies=[Depends(_need_data)])
+MAX_ID = 2**63 - 1  # what SQLite can hold
+Area = Literal["sales", "purchases", "bank", "compliance", "vat"]
+Month = Annotated[str | None, Query(pattern=r"^\d{4}-\d{2}$")]
 
 
 class AreaCount(BaseModel):
@@ -112,6 +122,11 @@ class VatMonth(BaseModel):
     reverse_charge_mydata: float
 
 
+def csv_text(v: str | None) -> str:
+    """Names and descriptions come from outside; one that starts like a formula must stay text in Excel."""
+    return "'" + v if v and v[0] in "=+-@\t\r" else v or ""
+
+
 def _finding(f: dict, lang: str) -> Finding:
     return Finding(id=f["id"], area=f["area"], rule=f["rule"], rule_title=RULES[f["rule"]].el if lang == "el" else RULES[f["rule"]].en,
                    severity=f["severity"], date=f["ref_date"], trader=f["trader"], document=f["fincode"], findoc=f["findoc"],
@@ -138,32 +153,35 @@ def summary():
 
 
 @router.get("/findings", response_model=list[Finding], summary="Every difference found, with what to do")
-def findings(area: Literal["sales", "purchases", "bank", "compliance", "vat"] | None = None, rule: str | None = None,
-             lang: Literal["el", "en"] = "en"):
-    return [_finding(f, lang) for f in views.findings(area=area, rule=rule)]
+def findings(area: Area | None = None, rule: str | None = None, month: Month = None, lang: Literal["el", "en"] = "en"):
+    return [_finding(f, lang) for f in views.findings(area=area, rule=rule.upper() if rule else None, month=month)]
 
 
 @router.get("/findings.csv", summary="The findings as CSV, for Excel")
-def findings_csv(lang: Literal["el", "en"] = "el"):
+def findings_csv(area: Area | None = None, rule: str | None = None, month: Month = None, lang: Literal["el", "en"] = "el"):
+    """Greek Excel splits columns at ";" and reads a decimal comma; English Excel "," and a decimal point."""
+    def amount(v) -> str:
+        return "" if v is None else f"{v:.2f}".replace(".", "," if lang == "el" else ".")
+
     buf = io.StringIO()
-    w = csv.writer(buf, delimiter=";")
+    w = csv.writer(buf, delimiter=";" if lang == "el" else ",")
     w.writerow(["rule", "severity", "date", "trader", "document", "amount", "vat_at_risk", "message", "action"])
-    for f in views.findings():
-        w.writerow([f["rule"], f["severity"], f["ref_date"], f["trader"] or "", f["fincode"] or "", f["amount"] if f["amount"] is not None else "",
-                    f["vat_at_risk"], f[f"msg_{lang}"], f[f"action_{lang}"]])
+    for f in views.findings(area=area, rule=rule.upper() if rule else None, month=month):
+        w.writerow([f["rule"], f["severity"], f["ref_date"], csv_text(f["trader"]), csv_text(f["fincode"]), amount(f["amount"]),
+                    amount(f["vat_at_risk"]), csv_text(f[f"msg_{lang}"]), csv_text(f[f"action_{lang}"])])
     return StreamingResponse(iter(["﻿" + buf.getvalue()]), media_type="text/csv; charset=utf-8",
                              headers={"Content-Disposition": "attachment; filename=findings.csv"})
 
 
 @router.get("/documents", response_model=list[Document], summary="Sales or purchase documents with their myDATA status")
 def documents(kind: Literal["sales", "purchases"] = "sales", q: str | None = None,
-              status: Literal["issues", "nomark", "open"] | None = None, month: str | None = Query(None, pattern=r"^\d{4}-\d{2}$"),
-              limit: int = Query(200, le=2000)):
+              status: Literal["issues", "nomark", "open"] | None = None, month: Month = None,
+              limit: int = Query(200, ge=1, le=2000)):
     return [_doc(r) for r in views.documents(kind, q, status, month, limit=limit)]
 
 
 @router.get("/documents/{findoc}", response_model=DocumentDetail, summary="One document: lines, myDATA, settlement, bank, findings")
-def document(findoc: int, lang: Literal["el", "en"] = "en"):
+def document(findoc: Annotated[int, Path(ge=0, le=MAX_ID)], lang: Literal["el", "en"] = "en"):
     d = views.document(findoc)
     if not d:
         raise HTTPException(404, "document not found")
@@ -173,8 +191,8 @@ def document(findoc: int, lang: Literal["el", "en"] = "en"):
 
 
 @router.get("/bank/lines", response_model=list[BankLine], summary="Bank statement lines and what each was matched to")
-def bank_lines(account: int | None = None, status: Literal["issues", "matched"] | None = None, month: str | None = None,
-               limit: int = Query(300, le=5000)):
+def bank_lines(account: Annotated[int | None, Query(ge=0, le=MAX_ID)] = None, status: Literal["issues", "matched"] | None = None,
+               month: Month = None, limit: int = Query(300, ge=1, le=5000)):
     return [BankLine(id=r["id"], account=r["account"], booked_on=r["booked_on"], amount=r["amount"], description=r["description"],
                      counterparty=r["counterparty"], reference=r["reference"], matched_to=r["fincode"], how=r["how"],
                      rules=(r["rules"] or "").split(",") if r["rules"] else [])

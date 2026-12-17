@@ -1,26 +1,23 @@
 {% extends "base.html" %}
-{% from "partials/macros.html" import page_intro, finding_table, verified_badge %}
+{% from "partials/macros.html" import info, finding_rows with context %}
 {% block title %}{{ _('Findings') }}{% endblock %}
 {% block content %}
 <div class="page-head">
-  <div><h1>{{ _('Findings') }}</h1><div class="sub">{{ rows|length }} {{ _('shown') }}{% if area %} · {{ loc(AREAS[area], '') }}{% endif %}{% if rule %} · {{ rule }} {{ rule_title(rule) }}{% endif %}{% if month %} · {{ month|month }}{% endif %}</div></div>
-  <div class="actions">{{ verified_badge(verified) }}<a class="btn" href="{{ prefix }}/api/v1/findings.csv?lang={{ lang }}">{{ _('Download for Excel') }}</a></div>
+  <h1>{{ _('Findings') }}{{ info(_('Differences between the books, myDATA and the bank. Point at a finding for the explanation and what to do.')) }}</h1>
+  <a class="btn" href="{{ prefix }}/api/v1/findings.csv?lang={{ lang }}{% if area %}&amp;area={{ area }}{% endif %}{% if rule %}&amp;rule={{ rule }}{% endif %}{% if month %}&amp;month={{ month|urlencode }}{% endif %}">Excel</a>
 </div>
-{{ page_intro(_('Each finding is a difference between two records (the books and myDATA, the books and the bank) or a rule the data break, with the money at stake and what to do. <b>Try:</b> pick a rule on the left.')) }}
-<div style="display:grid; grid-template-columns: minmax(260px, 30%) 1fr; gap:20px; align-items:start">
-  <div class="panel">
-    <div class="panel-head"><h2>{{ _('Rules') }}</h2>{% if area or rule or month %}<a href="{{ prefix }}/findings">{{ _('All') }}</a>{% endif %}</div>
-    <div class="table-wrap"><table><tbody>
-    {% set ns = namespace(area='') %}
-    {% for s in summary %}
-      {% if s.area != ns.area %}{% set ns.area = s.area %}<tr class="group-row"><td colspan="3"><a href="{{ prefix }}/findings?area={{ s.area }}">{{ loc(AREAS[s.area], '') }}</a></td></tr>{% endif %}
-      <tr {% if rule == s.rule %}style="background:var(--cobalt-tint)"{% endif %}><td><span class="tag {{ s.severity }}">{{ s.rule }}</span></td><td class="wrap"><a href="{{ prefix }}/findings?rule={{ s.rule }}">{{ rule_title(s.rule) }}</a></td><td class="num">{{ s.n }}</td></tr>
-    {% endfor %}
-    </tbody></table></div>
+<div class="panel">
+  <div class="panel-head">
+    <nav class="tabs" aria-label="{{ _('Area') }}">
+      <a href="{{ prefix }}/findings{{ qs(request, area=None, rule=None) }}" {% if not area and not rule %}aria-current="page"{% endif %}>{{ _('All') }}</a>
+      {% for key, a in areas.items() %}<a href="{{ prefix }}/findings{{ qs(request, area=key, rule=None) }}" {% if area == key %}aria-current="page"{% endif %}>{{ loc((a.el, a.en), '') }}{% if not month %} <span class="n">{{ a.n }}</span>{% endif %}</a>{% endfor %}
+    </nav>
+    <form class="filters" method="get">
+      {% if area %}<input type="hidden" name="area" value="{{ area }}">{% endif %}
+      <select name="rule" aria-label="{{ _('Rule') }}" onchange="this.form.submit()"><option value="">{{ _('All rules') }}</option>{% for s in summary if not area or s.area == area %}<option value="{{ s.rule }}" {% if s.rule == rule %}selected{% endif %}>{{ s.rule }} {{ rule_title(s.rule) }}</option>{% endfor %}</select>
+      <select name="month" aria-label="{{ _('Month') }}" onchange="this.form.submit()"><option value="">{{ _('All months') }}</option>{% for m in months %}<option value="{{ m }}" {% if m == month %}selected{% endif %}>{{ m|month }}</option>{% endfor %}</select>
+    </form>
   </div>
-  <div class="panel">
-    {% if rule %}<div class="panel-body" style="border-bottom:1px solid var(--rule-2)"><b>{{ rule_title(rule) }}.</b> {{ RULES[rule].action_el if lang == 'el' else RULES[rule].action_en }}{% if RULES[rule].basis_el %} <span class="muted">{{ RULES[rule].basis_el if lang == 'el' else RULES[rule].basis_en }}</span>{% endif %}</div>{% endif %}
-    {{ finding_table(rows, not area and not rule) }}
-  </div>
+  {{ finding_rows(rows) }}
 </div>
 {% endblock %}

@@ -6,12 +6,17 @@ import math
 from contextlib import asynccontextmanager
 from datetime import date
 from pathlib import Path
+from typing import Annotated
 from urllib.parse import urlencode
 
 from fastapi import FastAPI, Form, HTTPException, Request
+from fastapi import Path as PathParam
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
+from pydantic import BeforeValidator, Field
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from .. import db
@@ -23,6 +28,10 @@ from . import howitworks
 from .api import router as api_router
 
 HERE = Path(__file__).parent
+MAX_ID = 2**63 - 1  # what SQLite can hold
+Id = Annotated[int, PathParam(ge=0, le=MAX_ID)]
+# a <select> on "all" submits an empty string
+OptionalId = Annotated[Annotated[int, Field(ge=0, le=MAX_ID)] | None, BeforeValidator(lambda v: None if v == "" else v)]
 LANG: contextvars.ContextVar[str] = contextvars.ContextVar("lang", default=settings.default_lang)
 
 API_DESCRIPTION = """The books of a feed mill reconciled with the tax authority's myDATA and with the bank, read-only.
@@ -83,7 +92,11 @@ def route_path(request: Request) -> str:
 async def keep_prefix_on_redirects(request: Request, call_next):
     lang = request.query_params.get("lang") or request.cookies.get("lang") or settings.default_lang
     LANG.set(lang if lang in ("el", "en") else "el")
-    resp = await call_next(request)
+    if request.method in ("GET", "HEAD") and not route_path(request).startswith("/mcp"):
+        with db.snapshot():  # a page makes many queries: all of them see the same data
+            resp = await call_next(request)
+    else:
+        resp = await call_next(request)
     loc, rp = resp.headers.get("location"), prefix_of(request)
     if rp and loc and loc.startswith("/") and not loc.startswith("//") and loc != rp and not loc.startswith(rp + "/"):
         resp.headers["location"] = rp + loc
@@ -113,10 +126,11 @@ def kmoney(v) -> str:
     if v is None:
         return "—"
     a = abs(v)
-    if a >= 1_000_000:
-        return (f"{num(v / 1e6, 2)} εκ. €" if LANG.get() == "el" else f"€{num(v / 1e6, 2)}m")
+    minus = "-" if v < 0 else ""
+    if a >= 999_500:  # rounds to 1.00m, not to 1,000k
+        return (f"{num(v / 1e6, 2)} εκ. €" if LANG.get() == "el" else f"{minus}€{num(a / 1e6, 2)}m")
     if a >= 10_000:
-        return (f"{num(v / 1e3, 0)} χιλ. €" if LANG.get() == "el" else f"€{num(v / 1e3, 0)}k")
+        return (f"{num(v / 1e3, 0)} χιλ. €" if LANG.get() == "el" else f"{minus}€{num(a / 1e3, 0)}k")
     return money(v, 0)
 
 
@@ -128,7 +142,9 @@ def dt(v) -> str:
 
 
 def month_label(m: str) -> str:
-    y, mm = m.split("-")
+    y, _sep, mm = m.partition("-")
+    if not (y.isdigit() and mm.isdigit() and 1 <= int(mm) <= 12):
+        return m
     el = ["Ιαν", "Φεβ", "Μαρ", "Απρ", "Μαΐ", "Ιουν", "Ιουλ", "Αυγ", "Σεπ", "Οκτ", "Νοε", "Δεκ"]
     en = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
     return f"{(el if LANG.get() == 'el' else en)[int(mm) - 1]} {y}"
@@ -146,6 +162,24 @@ def rule_title(code: str) -> str:
     return r.el if LANG.get() == "el" else r.en
 
 
+def severities(rules: str | None) -> set[str]:
+    """The severities behind a list of rule codes such as "S01,S05"."""
+    return {RULES[r].severity for r in rules.split(",")} if rules else set()
+
+
+HOW = {"mark": ("MARK", "MARK"), "number": ("αριθμό", "number"), "afm+number": ("ΑΦΜ και αριθμό", "tax number and number"),
+       "number+amount": ("αριθμό και ποσό", "number and amount"), "amount+date": ("ποσό και ημερομηνία", "amount and date"),
+       "amount+date+evidence": ("ποσό, ημερομηνία και στοιχεία πληρωτή", "amount, date and payer details"),
+       "amount-fee": ("ποσό μείον έξοδα τράπεζας", "amount less a bank fee"), "cheque": ("αριθμό επιταγής", "cheque number"),
+       "cheque_returned": ("επιστροφή επιταγής", "returned cheque"), "own_transfer": ("μεταφορά μεταξύ λογαριασμών", "own transfer"),
+       "charges": ("έξοδα μήνα", "the month's charges"), "charges_current_month": ("έξοδα, ο μήνας δεν έκλεισε", "charges, month not closed"),
+       "charges_unbooked": ("έξοδα χωρίς καταχώρηση", "charges, not booked")}
+
+
+def how_label(how: str) -> str:
+    return loc(HOW.get(how, (how, how)), "")
+
+
 def kind_label(k: str) -> str:
     return loc(views.KIND_LABEL[k], "")
 
@@ -161,14 +195,13 @@ def qs(request: Request, **kw) -> str:
 
 templates.env.filters.update({"num": num, "money": money, "kmoney": kmoney, "dt": dt, "month": month_label})
 templates.env.globals.update({"_": _, "loc": loc, "rule_title": rule_title, "RULES": RULES, "AREAS": AREAS, "settings": settings,
-                              "kind_label": kind_label, "qs": qs})
+                              "kind_label": kind_label, "severities": severities, "how_label": how_label, "qs": qs})
 
 
-def render(request: Request, name: str, **ctx):
+def render(request: Request, name: str, status_code: int = 200, **ctx):
     ctx.update(request=request, path=route_path(request), prefix=prefix_of(request), DEMO_MODE=settings.demo_mode, lang=LANG.get(),
                company=settings.company_name if LANG.get() == "el" else settings.company_name_en, as_of=settings.as_of)
-    ctx.setdefault("verified", views_verified())
-    resp = templates.TemplateResponse(request, name, ctx)
+    resp = templates.TemplateResponse(request, name, ctx, status_code=status_code)
     if request.query_params.get("lang") in ("el", "en"):
         resp.set_cookie("lang", request.query_params["lang"], max_age=3600 * 24 * 365, samesite="lax")
     return resp
@@ -185,7 +218,7 @@ def views_verified() -> dict | None:
 
 def need_data(request: Request):
     if not db.has_data():
-        return render(request, "error.html", code=503, message=_("No data yet. Run `tally seed` first."))
+        return render(request, "error.html", status_code=503, code=503, message=_("No data yet. Run `tally seed` first."))
     return None
 
 
@@ -199,13 +232,22 @@ async def http_error(request: Request, exc: StarletteHTTPException):
     return resp
 
 
+@app.exception_handler(RequestValidationError)
+async def bad_input(request: Request, exc: RequestValidationError):
+    if route_path(request).startswith("/api/"):
+        return await request_validation_exception_handler(request, exc)
+    # /doc/abc is a page that does not exist; a wrong filter is a bad request
+    code = 404 if any(e["loc"][0] == "path" for e in exc.errors()) else 400
+    return render(request, "error.html", status_code=code, code=code, message=_("Not found") if code == 404 else _("This address has a wrong value."))
+
+
 # ---- pages -------------------------------------------------------------------------------------------------------------
 @app.get("/", response_class=HTMLResponse, include_in_schema=False)
 def today(request: Request):
     if (r := need_data(request)):
         return r
-    return render(request, "today.html", k=views.kpis(), areas=views.by_area(), top=views.findings(limit=12),
-                  cal=views.obligations(), accounts=views.bank_accounts(), flows=views.sales_by_month()[-12:])
+    return render(request, "today.html", k=views.kpis(), areas=views.by_area(), top=views.findings(limit=10),
+                  cal=views.obligations(), accounts=views.bank_accounts())
 
 
 @app.get("/overview", response_class=HTMLResponse, include_in_schema=False)
@@ -213,7 +255,7 @@ def overview(request: Request):
     if (r := need_data(request)):
         return r
     from ..domain.overview import overview as ov
-    return render(request, "overview.html", ov=ov())
+    return render(request, "overview.html", ov=ov(), flows=views.sales_by_month()[-12:])
 
 
 @app.get("/sales", response_class=HTMLResponse, include_in_schema=False)
@@ -221,7 +263,7 @@ def sales(request: Request, q: str | None = None, status: str | None = None, mon
     if (r := need_data(request)):
         return r
     return render(request, "documents.html", kind="sales", rows=views.documents("sales", q, status, month), q=q, status=status, month=month,
-                  counts=views.doc_counts("sales"), months=views.months_available(), summary=[s for s in views.finding_summary() if s["area"] == "sales"])
+                  counts=views.doc_counts("sales"), months=views.months_available())
 
 
 @app.get("/purchases", response_class=HTMLResponse, include_in_schema=False)
@@ -229,12 +271,11 @@ def purchases(request: Request, q: str | None = None, status: str | None = None,
     if (r := need_data(request)):
         return r
     return render(request, "documents.html", kind="purchases", rows=views.documents("purchases", q, status, month), q=q, status=status,
-                  month=month, counts=views.doc_counts("purchases"), months=views.months_available(),
-                  summary=[s for s in views.finding_summary() if s["area"] == "purchases"])
+                  month=month, counts=views.doc_counts("purchases"), months=views.months_available())
 
 
 @app.get("/doc/{findoc}", response_class=HTMLResponse, include_in_schema=False)
-def doc(request: Request, findoc: int):
+def doc(request: Request, findoc: Id):
     if (r := need_data(request)):
         return r
     d = views.document(findoc)
@@ -244,7 +285,7 @@ def doc(request: Request, findoc: int):
 
 
 @app.get("/partner/{trdr}", response_class=HTMLResponse, include_in_schema=False)
-def partner(request: Request, trdr: int):
+def partner(request: Request, trdr: Id):
     if (r := need_data(request)):
         return r
     t = views.partner(trdr)
@@ -254,11 +295,11 @@ def partner(request: Request, trdr: int):
 
 
 @app.get("/bank", response_class=HTMLResponse, include_in_schema=False)
-def bank(request: Request, account: int | None = None, status: str | None = None, q: str | None = None, month: str | None = None):
+def bank(request: Request, account: OptionalId = None, status: str | None = None, q: str | None = None, month: str | None = None):
     if (r := need_data(request)):
         return r
     return render(request, "bank.html", accounts=views.bank_accounts(), rows=views.bank_lines(account, status, q, month), account=account,
-                  status=status, q=q, month=month, months=views.months_available(), flows=views.bank_flows(),
+                  status=status, q=q, month=month, months=views.months_available(),
                   issues=views.findings(area="bank"))
 
 
@@ -266,6 +307,7 @@ def bank(request: Request, account: int | None = None, status: str | None = None
 def receivables(request: Request, tab: str = "customers"):
     if (r := need_data(request)):
         return r
+    tab = tab if tab in ("customers", "suppliers") else "customers"
     return render(request, "receivables.html", tab=tab, rec=views.receivables(), pay=views.payables(), k=views.kpis())
 
 
@@ -280,8 +322,11 @@ def vat(request: Request):
 def findings_page(request: Request, area: str | None = None, rule: str | None = None, month: str | None = None):
     if (r := need_data(request)):
         return r
+    rule = rule.upper() if rule else None
+    if (area and area not in AREAS) or (rule and rule not in RULES):
+        raise HTTPException(404)
     return render(request, "findings.html", rows=views.findings(area=area or None, rule=rule or None, month=month or None), area=area, rule=rule,
-                  month=month, summary=views.finding_summary())
+                  month=month, summary=views.finding_summary(), areas=views.by_area(), months=views.months_available())
 
 
 @app.get("/search", response_class=HTMLResponse, include_in_schema=False)
@@ -303,7 +348,7 @@ def assistant(request: Request, tool: str | None = None, arg: str | None = None)
     out = None
     if tool:
         out = at.run_tool(tool, arg)
-    base = str(request.base_url).rstrip("/") + prefix_of(request)
+    base = str(request.base_url).rstrip("/")  # carries the prefix already
     return render(request, "assistant.html", tools=at.TOOL_CARDS, tool=tool, arg=arg or "", out=out, mcp_url=base + "/mcp/",
                   examples=at.EXAMPLES)
 
@@ -312,7 +357,8 @@ def assistant(request: Request, tool: str | None = None, arg: str | None = None)
 def how_it_works(request: Request):
     if (r := need_data(request)):
         return r
-    return render(request, "how_it_works.html", tables=views.table_counts(), tests=howitworks.test_modules(), arch=howitworks.arch_svg(LANG.get()))
+    return render(request, "how_it_works.html", tables=views.table_counts(), tests=howitworks.test_modules(), arch=howitworks.arch_svg(LANG.get()),
+                  verified=views_verified())
 
 
 @app.get("/assumptions", response_class=HTMLResponse, include_in_schema=False)
@@ -343,6 +389,7 @@ def new_data(request: Request, seed: int | None = Form(None)):
 
     from ..domain.recon import run
     from ..synth.generate import generate
-    generate(seed=seed if seed is not None else random.randint(1, 10_000_000))
-    run()
+    with db.write():  # the new books and their findings appear together
+        generate(seed=seed if seed is not None else random.randint(1, 10_000_000))
+        run()
     return RedirectResponse("/", status_code=303)

@@ -46,6 +46,9 @@ RULES: dict[str, Rule] = {r.code: r for r in [
          "The invoice is issued by the 15th of the following month (Law 4308/2014, art. 11)."),
     Rule("S09", "sales", "medium", "Πιστωτικό χωρίς συσχέτιση", "Credit note not linked to an invoice",
          "Συνδέστε το πιστωτικό με το τιμολόγιο που διορθώνει.", "Link the credit note to the invoice it corrects."),
+    Rule("S10", "sales", "high", "Ενεργό στα βιβλία, ακυρωμένο στο myDATA", "Live in the books, cancelled in myDATA",
+         "Αν η πώληση ισχύει, εκδώστε και διαβιβάστε νέο παραστατικό· αλλιώς ακυρώστε το και στο ERP.",
+         "If the sale stands, issue and transmit a new document; otherwise cancel it in the ERP too."),
     # --- purchases against myDATA ---
     Rule("P01", "purchases", "high", "Τιμολόγιο αγοράς στο myDATA, όχι στα βιβλία", "Purchase invoice in myDATA, not in the books",
          "Ζητήστε το τιμολόγιο και καταχωρήστε το· αλλιώς χάνεται ο ΦΠΑ εισροών και η ΑΑΔΕ βλέπει απόκλιση.",

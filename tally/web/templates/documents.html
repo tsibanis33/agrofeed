@@ -1,61 +1,38 @@
 {% extends "base.html" %}
-{% from "partials/macros.html" import page_intro, rules_tags %}
+{% from "partials/macros.html" import info, rules_tags with context %}
 {% set is_sales = kind == 'sales' %}
 {% block title %}{{ _('Sales') if is_sales else _('Purchases') }}{% endblock %}
 {% block content %}
 <div class="page-head">
-  <div>
-    <h1>{{ _('Sales') if is_sales else _('Purchases') }}</h1>
-    <div class="sub">{{ counts.n }} {{ _('documents in the books') }} · {{ counts.issues }} {{ _('with a finding') }} · {{ counts.nomark }} {{ _('not found in myDATA') }} · {{ counts.open }} {{ _('open') }}</div>
-  </div>
+  <h1>{{ _('Sales') if is_sales else _('Purchases') }}{{ info(_('Invoices, credit notes and delivery notes in the ERP, with their myDATA status and payment.') if is_sales else _('Supplier invoices in the ERP, with their myDATA status and payment. Invoices nobody booked are under Findings.')) }}</h1>
+  <form class="filters" method="get">
+    {% if status %}<input type="hidden" name="status" value="{{ status }}">{% endif %}
+    <input type="text" name="q" value="{{ q or '' }}" aria-label="{{ _('Name, number, tax number, MARK') }}" placeholder="{{ _('Name, number, tax number, MARK') }}" size="26">
+    <select name="month" aria-label="{{ _('Month') }}" onchange="this.form.submit()"><option value="">{{ _('All months') }}</option>{% for m in months %}<option value="{{ m }}" {% if m == month %}selected{% endif %}>{{ m|month }}</option>{% endfor %}</select>
+    <button class="btn" type="submit">{{ _('Search') }}</button>
+  </form>
 </div>
-{% if is_sales %}
-{{ page_intro(_('Every sales invoice, credit note and delivery note in the ERP, next to what myDATA holds for it and whether it has been paid. <b>Try:</b> the tab “With a finding”, then open a document.')) }}
-{% else %}
-{{ page_intro(_('Every supplier invoice booked in the ERP, next to what the supplier transmitted to myDATA. Invoices that suppliers transmitted but nobody booked are under Findings. <b>Try:</b> the tab “Not in myDATA”.')) }}
-{% endif %}
-
-{% if summary %}
-<div class="panel" style="margin-bottom:20px">
-  <div class="panel-head"><h2>{{ _('Against myDATA') }}</h2><a href="{{ prefix }}/findings?area={{ kind }}">{{ _('All findings') }} →</a></div>
-  <div class="table-wrap"><table>
-    <thead><tr><th>{{ _('Rule') }}</th><th>{{ _('What') }}</th><th class="num">{{ _('Cases') }}</th><th class="num">{{ _('Amount') }}</th><th class="num">{{ _('VAT at risk') }}</th></tr></thead>
-    <tbody>
-    {% for s in summary %}
-      <tr><td><a class="tag {{ s.severity }}" href="{{ prefix }}/findings?rule={{ s.rule }}">{{ s.rule }}</a></td><td>{{ rule_title(s.rule) }}</td><td class="num">{{ s.n }}</td><td class="num">{{ s.amount|money }}</td><td class="num">{{ s.vat|money if s.vat else '—' }}</td></tr>
-    {% endfor %}
-    </tbody>
-  </table></div>
-</div>
-{% endif %}
-
 <div class="panel">
   <div class="panel-head">
-    <nav class="queue-tabs">
-      {% for k, l in [(None, _('All')), ('issues', _('With a finding')), ('nomark', _('Not in myDATA')), ('open', _('Unpaid'))] %}
-        <a href="{{ prefix }}/{{ kind }}{{ qs(request, status=k) }}" {% if status == k %}aria-current="page"{% endif %}>{{ l }}</a>
+    <nav class="tabs">
+      {% for k, l, n in [(None, _('All'), counts.n), ('issues', _('With a finding'), counts.issues), ('nomark', _('Not in myDATA'), counts.nomark), ('open', _('Unpaid'), counts.open)] %}
+        <a href="{{ prefix }}/{{ kind }}{{ qs(request, status=k) }}" {% if (status or None) == k %}aria-current="page"{% endif %}>{{ l }}{% if not q and not month %} <span class="n">{{ n|num(0) }}</span>{% endif %}</a>
       {% endfor %}
     </nav>
-    <form class="filters" method="get">
-      {% if status %}<input type="hidden" name="status" value="{{ status }}">{% endif %}
-      <input type="text" name="q" value="{{ q or '' }}" placeholder="{{ _('Name, number, tax number, MARK') }}">
-      <select name="month" onchange="this.form.submit()"><option value="">{{ _('All months') }}</option>{% for m in months %}<option value="{{ m }}" {% if m == month %}selected{% endif %}>{{ m|month }}</option>{% endfor %}</select>
-      <button class="btn" type="submit">{{ _('Search') }}</button>
-    </form>
   </div>
   {% if rows %}
-  <div class="table-wrap"><table>
+  <div class="table-wrap" tabindex="0"><table>
     <thead><tr><th>{{ _('Date') }}</th><th>{{ _('Document') }}</th><th>{{ _('Customer') if is_sales else _('Supplier') }}</th>{% if not is_sales %}<th>{{ _('Their number') }}</th>{% endif %}<th class="num">{{ _('Net') }}</th><th class="num">{{ _('VAT') }}</th><th class="num">{{ _('Total') }}</th><th>myDATA</th><th class="num">{{ _('Open') }}</th><th>{{ _('Findings') }}</th></tr></thead>
     <tbody>
     {% for r in rows %}
-      <tr {% if r.rules and 'high' in r.rules %}class="is-blocked"{% endif %}>
+      <tr {% if 'high' in severities(r.rules) %}class="is-blocked"{% endif %}>
         <td>{{ r.TRNDATE|dt }}</td>
-        <td><a class="row-link" href="{{ prefix }}/doc/{{ r.FINDOC }}">{{ r.FINCODE }}</a>{% if r.ISCANCEL %} <span class="tag">{{ _('cancelled') }}</span>{% endif %}<span class="sub">{{ r.MYDATA_TYPE or '' }}</span></td>
-        <td>{% if r.TRDR %}<a href="{{ prefix }}/partner/{{ r.TRDR }}">{{ r.trader }}</a><span class="sub">{{ r.afm }}</span>{% endif %}</td>
+        <td><a href="{{ prefix }}/doc/{{ r.FINDOC }}">{{ r.FINCODE }}</a>{% if r.ISCANCEL %} <span class="muted">{{ _('cancelled') }}</span>{% endif %}</td>
+        <td class="cut">{% if r.TRDR %}<a href="{{ prefix }}/partner/{{ r.TRDR }}" data-tip="{{ r.trader }}&#10;{{ _('Tax number') }} {{ r.afm }}">{{ r.trader }}</a>{% endif %}</td>
         {% if not is_sales %}<td>{{ r.SUPINV or '' }}</td>{% endif %}
         <td class="num">{{ r.NETAMNT|money }}</td><td class="num">{{ r.VATAMNT|money }}</td><td class="num">{{ r.SUMAMNT|money }}</td>
-        <td>{% if r.md_mark %}<span class="sev ok">{{ r.md_mark }}</span>{% elif r.ISCANCEL %}<span class="muted">—</span>{% else %}<span class="sev high">{{ r.MYDATA_STATUS or _('missing') }}</span>{% endif %}</td>
-        <td class="num">{% if r.open is not none %}{% if r.open > 0.005 %}{{ r.open|money }}{% else %}<span class="t-ok">{{ _('paid') }}</span>{% endif %}{% endif %}</td>
+        <td>{% if r.md_mark %}<span class="sev ok" data-tip="MARK {{ r.md_mark }}">OK</span>{% elif not r.ISCANCEL %}<span class="sev high">{{ r.MYDATA_STATUS or _('missing') }}</span>{% endif %}</td>
+        <td class="num">{% if r.open is not none and r.open > 0.005 and not r.ISCANCEL %}{{ r.open|money }}{% endif %}</td>
         <td>{{ rules_tags(r.rules) }}</td>
       </tr>
     {% endfor %}

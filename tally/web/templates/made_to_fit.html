@@ -3,44 +3,43 @@
 {% block content %}
 <div class="page-head">
   <div>
-    <p class="eyebrow">{{ _('A sample, not a product') }}</p>
-    <h1 class="headline">{{ _('Tally is a working sample on fictional data. A real one is built on your own ERP, your myDATA and your banks.') }}</h1>
+    <h1>{{ _('Made to fit') }}</h1>
     <div class="sub">{{ _('What changes for your company, what can be added, and what stays as it is.') }}</div>
   </div>
 </div>
 
 <div class="panel">
   <div class="panel-head"><h2>{{ _('What changes for your company') }}</h2></div>
-  <div class="table-wrap"><table class="fit-table">
+  <div class="table-wrap" tabindex="0"><table class="fit-table">
     <thead><tr><th>{{ _('What') }}</th><th>{{ _('In this sample') }}</th><th>{{ _('For your company') }}</th></tr></thead>
     <tbody>
       <tr>
-        <td class="fit-k">{{ _('The books') }}</td>
+        <td class="wrap">{{ _('The books') }}</td>
         <td class="wrap">{{ _('A copy of an ERP with {c} customers, {s} suppliers and {d} documents, in the ERP\'s own table shapes.').format(c=n.customers, s=n.suppliers, d=n.FINDOC|num(0)) }}</td>
         <td class="wrap">{{ _('Your ERP, read with a read-only user or its web service, every night or every hour. Your document series, accounts and branches.') }}</td>
       </tr>
       <tr>
-        <td class="fit-k">myDATA</td>
+        <td class="wrap">myDATA</td>
         <td class="wrap">{{ _('{m} records simulated in the shape the tax authority returns them.').format(m=n.mydata_doc|num(0)) }}</td>
         <td class="wrap">{{ _('Downloaded every day with the company\'s own myDATA credentials, income and expenses, together with the e-invoicing provider\'s marks.') }}</td>
       </tr>
       <tr>
-        <td class="fit-k">{{ _('Banks') }}</td>
+        <td class="wrap">{{ _('Banks') }}</td>
         <td class="wrap">{{ _('{b} statement lines on {a} accounts of one invented bank.').format(b=n.bank_txn|num(0), a=n.bank_account) }}</td>
         <td class="wrap">{{ _('The statements of every bank you use (camt.053, MT940 or the e-banking export), every morning, one per account.') }}</td>
       </tr>
       <tr>
-        <td class="fit-k">{{ _('Tolerances') }}</td>
+        <td class="wrap">{{ _('Tolerances') }}</td>
         <td class="wrap">{{ _('Bank date window {w} days, amount tolerance {t}, fee kept by the payer\'s bank up to {f}, cash limit {c}.').format(w=settings.bank_date_window_days, t=settings.amount_tolerance|money, f=settings.fee_withheld_max|money(0), c=settings.cash_limit|money(0)) }}</td>
         <td class="wrap">{{ _('Your figures. Each one is a setting, so changing it needs no programming.') }}</td>
       </tr>
       <tr>
-        <td class="fit-k">{{ _('Checks') }}</td>
+        <td class="wrap">{{ _('Checks') }}</td>
         <td class="wrap">{{ _('{r} checks across sales, purchases, bank, compliance and VAT. The list is on Assumptions.').format(r=RULES|length) }}</td>
         <td class="wrap">{{ _('Your procedure written as checks: what is an error, what is only a warning, and who handles each.') }}</td>
       </tr>
       <tr>
-        <td class="fit-k">{{ _('Where it runs, who sees what') }}</td>
+        <td class="wrap">{{ _('Where it runs, who sees what') }}</td>
         <td class="wrap">{{ _('One open demo without sign-in, on a single database file.') }}</td>
         <td class="wrap">{{ _('Your own server or cloud, behind your sign-in, with access by role. Nothing is written back to the ERP or to a bank.') }}</td>
       </tr>
@@ -48,10 +47,10 @@
   </table></div>
 </div>
 
-<div class="two-col" style="margin-top:20px; align-items:start">
+<div class="two-col">
   <div class="panel">
     <div class="panel-head"><h2>{{ _('What can be added') }}</h2></div>
-    <ul class="ba-list panel-body">
+    <ul class="plain-list">
       <li>{{ _('Supplier statements compared with what is posted, open and missing.') }}</li>
       <li>{{ _('A weekly payment proposal from due dates, cash in the bank and early-payment discounts.') }}</li>
       <li>{{ _('Customer reminders drafted from the overdue list, ready to send.') }}</li>
@@ -62,7 +61,7 @@
   </div>
   <div class="panel">
     <div class="panel-head"><h2>{{ _('What stays the same') }}</h2></div>
-    <ul class="ba-list after panel-body">
+    <ul class="plain-list">
       <li>{{ _('Every document gets every check, every run.') }}</li>
       <li>{{ _('Every difference has a rule code, the document behind it and what to do about it.') }}</li>
       <li>{{ _('Read-only: the ERP and the banks are read, never written to.') }}</li>

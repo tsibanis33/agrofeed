@@ -1,45 +1,41 @@
 {% extends "base.html" %}
-{% from "partials/macros.html" import page_intro, finding_table, rules_tags %}
+{% from "partials/macros.html" import info, finding_rows, rules_tags with context %}
 {% block title %}{{ _('Bank') }}{% endblock %}
 {% block content %}
 <div class="page-head">
-  <div><h1>{{ _('Bank') }}</h1><div class="sub">{{ _('Statement lines matched to receipts, payments and ledger entries in the books.') }}</div></div>
+  <h1>{{ _('Bank') }}{{ info(_('Statement lines matched to the books by amount, date, IBAN, reference and name; cheques by number.')) }}</h1>
+  <form class="filters" method="get">
+    {% if status %}<input type="hidden" name="status" value="{{ status }}">{% endif %}
+    <input type="text" name="q" value="{{ q or '' }}" aria-label="{{ _('Description, reference, amount') }}" placeholder="{{ _('Description, reference, amount') }}" size="26">
+    <select name="account" aria-label="{{ _('Account') }}" onchange="this.form.submit()"><option value="">{{ _('All accounts') }}</option>{% for a in accounts %}<option value="{{ a.id }}" {% if a.id == account %}selected{% endif %}>{{ a.name }}</option>{% endfor %}</select>
+    <select name="month" aria-label="{{ _('Month') }}" onchange="this.form.submit()"><option value="">{{ _('All months') }}</option>{% for m in months %}<option value="{{ m }}" {% if m == month %}selected{% endif %}>{{ m|month }}</option>{% endfor %}</select>
+    <button class="btn" type="submit">{{ _('Search') }}</button>
+  </form>
 </div>
-{{ page_intro(_('Each statement line is matched by amount, date, the payer\'s IBAN, the reference and the name. Cheques by number, own transfers by the other account, charges against the month\'s entry. <b>Try:</b> the tab “With a finding”: money that arrived and nobody booked shows the customer and the invoices it pays.')) }}
 <div class="figures">
-  {% for a in accounts %}
-  <div class="figure"><div class="v">{{ a.balance|money }}</div><div class="k"><a href="{{ prefix }}/bank?account={{ a.id }}">{{ a.name }}</a> · {{ a.lines }} {{ _('lines') }}{% if a.issues %} · <span class="t-error">{{ a.issues }} {{ _('findings') }}</span>{% endif %}</div></div>
-  {% endfor %}
+  {% for a in accounts %}<div class="figure"><div class="v">{{ a.balance|money }}</div><div class="k"><span class="about" tabindex="0" data-tip="{{ a.iban }}&#10;{{ a.lines }} {{ _('lines') }}">{{ a.name }}</span></div></div>{% endfor %}
 </div>
-{% if issues %}
-<div class="panel" style="margin-bottom:20px"><div class="panel-head"><h2>{{ _('What the books do not explain') }}</h2><span class="hint">{{ issues|length }}</span></div>{{ finding_table(issues) }}</div>
+{% if issues and not (q or account or month) %}
+<div class="panel"><div class="panel-head"><h2>{{ _('Not explained by the books') }} <span class="muted">{{ issues|length }}</span></h2></div>{{ finding_rows(issues, false) }}</div>
 {% endif %}
 <div class="panel">
   <div class="panel-head">
-    <nav class="queue-tabs">
+    <nav class="tabs">
       {% for k, l in [(None, _('All')), ('issues', _('With a finding')), ('matched', _('Matched'))] %}
-        <a href="{{ prefix }}/bank{{ qs(request, status=k) }}" {% if status == k %}aria-current="page"{% endif %}>{{ l }}</a>
+        <a href="{{ prefix }}/bank{{ qs(request, status=k) }}" {% if (status or None) == k %}aria-current="page"{% endif %}>{{ l }}</a>
       {% endfor %}
     </nav>
-    <form class="filters" method="get">
-      {% if status %}<input type="hidden" name="status" value="{{ status }}">{% endif %}
-      <select name="account" onchange="this.form.submit()"><option value="">{{ _('All accounts') }}</option>{% for a in accounts %}<option value="{{ a.id }}" {% if a.id == account %}selected{% endif %}>{{ a.name }}</option>{% endfor %}</select>
-      <select name="month" onchange="this.form.submit()"><option value="">{{ _('All months') }}</option>{% for m in months %}<option value="{{ m }}" {% if m == month %}selected{% endif %}>{{ m|month }}</option>{% endfor %}</select>
-      <input type="text" name="q" value="{{ q or '' }}" placeholder="{{ _('Description, reference, amount') }}">
-      <button class="btn" type="submit">{{ _('Search') }}</button>
-    </form>
   </div>
   {% if rows %}
-  <div class="table-wrap"><table>
-    <thead><tr><th>{{ _('Date') }}</th><th>{{ _('Account') }}</th><th>{{ _('Description') }}</th><th class="num">{{ _('Amount') }}</th><th>{{ _('Matched to') }}</th><th>{{ _('How') }}</th><th>{{ _('Findings') }}</th></tr></thead>
+  <div class="table-wrap" tabindex="0"><table>
+    <thead><tr><th>{{ _('Date') }}</th><th>{{ _('Account') }}</th><th>{{ _('Description') }}</th><th class="num">{{ _('Amount') }}</th><th>{{ _('Matched to') }}</th><th>{{ _('Findings') }}</th></tr></thead>
     <tbody>
     {% for r in rows %}
       <tr id="t{{ r.id }}" {% if r.rules %}class="is-blocked"{% endif %}>
         <td>{{ r.booked_on|dt }}</td><td>{{ r.account }}</td>
-        <td class="wrap">{{ r.description }}<span class="sub">{{ r.reference or '' }}{% if r.counterparty_iban %} · {{ r.counterparty_iban }}{% endif %}</span></td>
-        <td class="num {{ 'amt-in' if r.amount > 0 else 'amt-out' }}">{{ r.amount|money }}</td>
-        <td>{% if r.findoc %}<a href="{{ prefix }}/doc/{{ r.findoc }}">{{ r.fincode }}</a><span class="sub">{{ r.trader or '' }}</span>{% elif r.how %}<span class="muted">{{ {'own_transfer': _('own transfer'), 'charges_current_month': _('charges, month not closed'), 'charges_unbooked': _('charges, not booked')}.get(r.how, r.how) }}</span>{% else %}<span class="t-error">—</span>{% endif %}</td>
-        <td><span class="muted">{{ r.how or '' }}</span>{% if r.diff %}<span class="sub t-error">{{ r.diff|money }}</span>{% endif %}</td>
+        <td class="cut"><span class="about" data-tip="{{ r.description }}{% if r.reference %}&#10;{{ r.reference }}{% endif %}{% if r.counterparty_iban %}&#10;{{ r.counterparty_iban }}{% endif %}">{{ r.description }}</span></td>
+        <td class="num {% if r.amount > 0 %}t-ok{% endif %}">{{ r.amount|money }}</td>
+        <td>{% if r.findoc %}<a href="{{ prefix }}/doc/{{ r.findoc }}" data-tip="{{ r.trader ~ '\n' if r.trader else '' }}{{ _('Matched by') }}: {{ how_label(r.how) }}{% if r.diff %}&#10;{{ _('Difference') }}: {{ r.diff|money }}{% endif %}">{{ r.fincode }}</a>{% elif r.how %}<span class="muted">{{ how_label(r.how) }}</span>{% endif %}</td>
         <td>{{ rules_tags(r.rules) }}</td>
       </tr>
     {% endfor %}
