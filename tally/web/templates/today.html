@@ -1,0 +1,83 @@
+{% extends "base.html" %}
+{% from "partials/macros.html" import page_intro, verified_badge, sev %}
+{% block title %}{{ _('Today') }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>{{ _('Today') }}, {{ as_of|dt }}</h1>
+    <div class="sub"><b>{{ company }}</b> · {{ _("Books, myDATA and the bank statements, reconciled.") }} {% if k.last_run %}{{ _('Last run') }}: {{ k.last_run.finished.replace('T', ' ') }}.{% endif %}</div>
+  </div>
+  <div class="actions">
+    {{ verified_badge(verified) }}
+    <form method="post" action="{{ prefix }}/run"><button class="btn" type="submit">{{ _('Run the reconciliation') }}</button></form>
+    <form method="post" action="{{ prefix }}/new-data"><button class="btn" type="submit" title="{{ _('A different company year with different mistakes, to show this is not a recording.') }}">{{ _('New data') }}</button></form>
+  </div>
+</div>
+{{ page_intro(_('Every night the ERP, the myDATA lists and the bank statements are compared line by line. This page shows what needs a person today. <b>Try:</b> open an area card, then a finding, then the document behind it.')) }}
+
+<div class="figures">
+  <div class="figure"><div class="v">{{ k.cash|kmoney }}</div><div class="k">{{ _('at the bank, per the statements') }}</div></div>
+  <div class="figure"><div class="v">{{ k.receivables|kmoney }}</div><div class="k">{{ _('customers owe') }} · <span class="t-error">{{ k.overdue|kmoney }} {{ _('overdue') }}</span></div></div>
+  <div class="figure"><div class="v">{{ k.due_14|kmoney }}</div><div class="k">{{ _('to suppliers in the next 14 days') }}</div></div>
+  <div class="figure"><div class="v is-error">{{ k.vat_at_risk|kmoney }}</div><div class="k">{{ _('VAT at risk on documents') }}</div></div>
+  <div class="figure"><div class="v {% if k.findings_high %}is-error{% endif %}">{{ k.findings_high }}<span class="unit">/ {{ k.findings }}</span></div><div class="k">{{ _('serious findings / all') }}</div></div>
+</div>
+
+<div class="area-grid">
+  {% for key, a in areas.items() %}
+  <a class="area-card" href="{{ prefix }}/findings?area={{ key }}">
+    <div class="n {{ 'bad' if a.high else ('good' if not a.n else '') }}">{{ a.n }}</div>
+    <div class="l">{{ loc((a.el, a.en), '') }}</div>
+    <div class="s">{% if a.n %}{{ a.high }} {{ _('serious') }}{% if a.vat %} · {{ _('VAT') }} {{ a.vat|kmoney }}{% endif %}{% else %}{{ _('all agree') }}{% endif %}</div>
+  </a>
+  {% endfor %}
+</div>
+
+<div class="two-col" style="align-items:start">
+  <div class="panel">
+    <div class="panel-head"><h2>{{ _('Needs a person first') }}</h2><a href="{{ prefix }}/findings">{{ _('All findings') }} →</a></div>
+    <div class="table-wrap"><table>
+      <tbody>
+      {% for f in top %}
+        <tr><td><span class="tag {{ f.severity }}">{{ f.rule }}</span></td>
+            <td class="msg">{{ loc(f, 'msg') }}<span class="sub">{{ rule_title(f.rule) }}{% if f.findoc %} · <a href="{{ prefix }}/doc/{{ f.findoc }}">{{ f.fincode }}</a>{% endif %}</span></td>
+            <td class="num">{{ f.vat_at_risk|money if f.vat_at_risk else '' }}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table></div>
+  </div>
+  <div>
+    <div class="panel">
+      <div class="panel-head"><h2>{{ _('Deadlines') }}</h2><a href="{{ prefix }}/vat">{{ _('VAT & deadlines') }} →</a></div>
+      <div class="table-wrap"><table class="cal"><tbody>
+      {% for o in cal %}
+        <tr><td class="due">{{ o.due|dt }}</td><td class="wrap">{% if o.link %}<a href="{{ prefix }}{{ o.link }}">{{ o.el if lang == 'el' else o.en }}</a>{% else %}{{ o.el if lang == 'el' else o.en }}{% endif %}<span class="sub">{{ o.note_el if lang == 'el' else o.note_en }}</span></td>
+            <td>{% if o.state == 'issue' %}<span class="sev high">{{ _('to fix') }}</span>{% elif o.state == 'ok' %}<span class="sev ok">{{ _('ready') }}</span>{% else %}<span class="muted">{{ _('calendar') }}</span>{% endif %}</td></tr>
+      {% endfor %}
+      </tbody></table></div>
+    </div>
+    <div class="panel">
+      <div class="panel-head"><h2>{{ _('Bank accounts') }}</h2><a href="{{ prefix }}/bank">{{ _('Bank') }} →</a></div>
+      <div class="table-wrap"><table><tbody>
+      {% for a in accounts %}
+        <tr><td><a href="{{ prefix }}/bank?account={{ a.id }}">{{ a.name }}</a><span class="sub">{{ a.iban }}</span></td><td class="num">{{ a.balance|money }}</td>
+            <td>{% if a.issues %}<span class="sev high">{{ a.issues }}</span>{% else %}<span class="sev ok">0</span>{% endif %}</td></tr>
+      {% endfor %}
+      </tbody></table></div>
+    </div>
+  </div>
+</div>
+
+<div class="panel" style="margin-top:20px">
+  <div class="panel-head"><h2>{{ _('Sales and purchases per month') }}</h2><span class="hint">{{ _('before VAT') }}</span></div>
+  <div class="panel-body">
+    {% set mx = flows|map(attribute='sales')|max %}
+    <div class="bars">
+    {% for m in flows %}
+      <div class="row"><span>{{ m.month|month }}</span><span><i style="width:{{ (m.sales / mx * 100)|round(1) }}%"></i><i style="width:{{ (m.purchases / mx * 100)|round(1) }}%; background: var(--ink-3); margin-top:2px"></i></span><span class="num">{{ m.sales|kmoney }}<br><span class="muted">{{ m.purchases|kmoney }}</span></span></div>
+    {% endfor %}
+    </div>
+    <div class="legend" style="margin-top:10px"><span><i style="background:var(--cobalt)"></i>{{ _('Sales') }}</span><span><i style="background:var(--ink-3)"></i>{{ _('Purchases and expenses') }}</span></div>
+  </div>
+</div>
+{% endblock %}

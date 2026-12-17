@@ -1,0 +1,198 @@
+"""JSON API, read-only: what a client's IT would call from their own systems."""
+from __future__ import annotations
+
+import csv
+import io
+from datetime import date
+from typing import Literal
+
+from fastapi import APIRouter, HTTPException, Query
+from fastapi.responses import StreamingResponse
+from pydantic import BaseModel
+
+from ..domain import views
+from ..domain.rules import RULES
+
+router = APIRouter(prefix="/api/v1", tags=["tally"])
+
+
+class AreaCount(BaseModel):
+    area: str
+    findings: int
+    high: int
+    amount_eur: float
+    vat_at_risk_eur: float
+
+
+class Summary(BaseModel):
+    as_of: date
+    sales_ytd_net: float
+    purchases_ytd_net: float
+    mydata_documents: int
+    mydata_matched: int
+    bank_lines: int
+    bank_lines_matched: int
+    findings: int
+    findings_high: int
+    vat_at_risk_eur: float
+    receivables_eur: float
+    overdue_eur: float
+    payables_eur: float
+    payables_due_14_days_eur: float
+    cash_at_bank_eur: float
+    areas: list[AreaCount]
+
+
+class Finding(BaseModel):
+    id: int
+    area: str
+    rule: str
+    rule_title: str
+    severity: Literal["high", "medium", "low"]
+    date: date | None
+    trader: str | None
+    document: str | None
+    findoc: int | None
+    mydata_id: int | None
+    bank_txn_id: int | None
+    amount_eur: float | None
+    vat_at_risk_eur: float
+    message: str
+    action: str
+
+
+class Document(BaseModel):
+    findoc: int
+    code: str
+    date: date
+    trader: str | None
+    trader_tax_number: str | None
+    net: float
+    vat: float
+    total: float
+    cancelled: bool
+    mydata_type: str | None
+    mydata_mark: str | None
+    in_mydata: bool
+    open_eur: float | None
+    rules: list[str]
+
+
+class DocumentDetail(Document):
+    lines: list[dict]
+    mydata: dict | None
+    settled_by: list[dict]
+    bank: list[dict]
+    findings: list[Finding]
+
+
+class BankLine(BaseModel):
+    id: int
+    account: str
+    booked_on: date
+    amount: float
+    description: str | None
+    counterparty: str | None
+    reference: str | None
+    matched_to: str | None
+    how: str | None
+    rules: list[str]
+
+
+class VatMonth(BaseModel):
+    month: str
+    output_vat_books: float
+    input_vat_books: float
+    payable_books: float
+    output_vat_mydata: float
+    input_vat_mydata: float
+    payable_mydata: float
+    difference: float
+    reverse_charge_books: float
+    reverse_charge_mydata: float
+
+
+def _finding(f: dict, lang: str) -> Finding:
+    return Finding(id=f["id"], area=f["area"], rule=f["rule"], rule_title=RULES[f["rule"]].el if lang == "el" else RULES[f["rule"]].en,
+                   severity=f["severity"], date=f["ref_date"], trader=f["trader"], document=f["fincode"], findoc=f["findoc"],
+                   mydata_id=f["mydata_id"], bank_txn_id=f["bank_txn_id"], amount_eur=f["amount"], vat_at_risk_eur=f["vat_at_risk"],
+                   message=f[f"msg_{lang}"], action=f[f"action_{lang}"] or "")
+
+
+def _doc(r: dict) -> Document:
+    return Document(findoc=r["FINDOC"], code=r["FINCODE"], date=r["TRNDATE"], trader=r.get("trader"), trader_tax_number=r.get("afm"),
+                    net=r["NETAMNT"], vat=r["VATAMNT"], total=r["SUMAMNT"], cancelled=bool(r["ISCANCEL"]), mydata_type=r["MYDATA_TYPE"],
+                    mydata_mark=r["MYDATA_MARK"], in_mydata=bool(r.get("md_mark") or r.get("mydata")), open_eur=r.get("open"),
+                    rules=(r.get("rules") or "").split(",") if r.get("rules") else [])
+
+
+@router.get("/summary", response_model=Summary, summary="Headline figures and findings per area")
+def summary():
+    k = views.kpis()
+    areas = [AreaCount(area=a, findings=v["n"], high=v["high"], amount_eur=round(v["amount"], 2), vat_at_risk_eur=round(v["vat"], 2))
+             for a, v in views.by_area().items()]
+    return Summary(as_of=k["as_of"], sales_ytd_net=k["sales_ytd"], purchases_ytd_net=k["purchases_ytd"], mydata_documents=k["mydata_docs"],
+                   mydata_matched=k["mydata_matched"], bank_lines=k["bank_lines"], bank_lines_matched=k["bank_matched"], findings=k["findings"],
+                   findings_high=k["findings_high"], vat_at_risk_eur=k["vat_at_risk"], receivables_eur=k["receivables"], overdue_eur=k["overdue"],
+                   payables_eur=k["payables"], payables_due_14_days_eur=k["due_14"], cash_at_bank_eur=k["cash"], areas=areas)
+
+
+@router.get("/findings", response_model=list[Finding], summary="Every difference found, with what to do")
+def findings(area: Literal["sales", "purchases", "bank", "compliance", "vat"] | None = None, rule: str | None = None,
+             lang: Literal["el", "en"] = "en"):
+    return [_finding(f, lang) for f in views.findings(area=area, rule=rule)]
+
+
+@router.get("/findings.csv", summary="The findings as CSV, for Excel")
+def findings_csv(lang: Literal["el", "en"] = "el"):
+    buf = io.StringIO()
+    w = csv.writer(buf, delimiter=";")
+    w.writerow(["rule", "severity", "date", "trader", "document", "amount", "vat_at_risk", "message", "action"])
+    for f in views.findings():
+        w.writerow([f["rule"], f["severity"], f["ref_date"], f["trader"] or "", f["fincode"] or "", f["amount"] if f["amount"] is not None else "",
+                    f["vat_at_risk"], f[f"msg_{lang}"], f[f"action_{lang}"]])
+    return StreamingResponse(iter(["﻿" + buf.getvalue()]), media_type="text/csv; charset=utf-8",
+                             headers={"Content-Disposition": "attachment; filename=findings.csv"})
+
+
+@router.get("/documents", response_model=list[Document], summary="Sales or purchase documents with their myDATA status")
+def documents(kind: Literal["sales", "purchases"] = "sales", q: str | None = None,
+              status: Literal["issues", "nomark", "open"] | None = None, month: str | None = Query(None, pattern=r"^\d{4}-\d{2}$"),
+              limit: int = Query(200, le=2000)):
+    return [_doc(r) for r in views.documents(kind, q, status, month, limit=limit)]
+
+
+@router.get("/documents/{findoc}", response_model=DocumentDetail, summary="One document: lines, myDATA, settlement, bank, findings")
+def document(findoc: int, lang: Literal["el", "en"] = "en"):
+    d = views.document(findoc)
+    if not d:
+        raise HTTPException(404, "document not found")
+    base = _doc(d).model_dump()
+    return DocumentDetail(**base, lines=d["lines"], mydata=d["mydata"], settled_by=d["settled_by"], bank=d["bank"],
+                          findings=[_finding(f, lang) for f in d["findings"]])
+
+
+@router.get("/bank/lines", response_model=list[BankLine], summary="Bank statement lines and what each was matched to")
+def bank_lines(account: int | None = None, status: Literal["issues", "matched"] | None = None, month: str | None = None,
+               limit: int = Query(300, le=5000)):
+    return [BankLine(id=r["id"], account=r["account"], booked_on=r["booked_on"], amount=r["amount"], description=r["description"],
+                     counterparty=r["counterparty"], reference=r["reference"], matched_to=r["fincode"], how=r["how"],
+                     rules=(r["rules"] or "").split(",") if r["rules"] else [])
+            for r in views.bank_lines(account, status, None, month, limit)]
+
+
+@router.get("/vat", response_model=list[VatMonth], summary="Output and input VAT per month, books against myDATA")
+def vat(months: int = Query(12, ge=1, le=24)):
+    return [VatMonth(month=r["month"], output_vat_books=r["out_books"], input_vat_books=r["in_books"], payable_books=r["payable_books"],
+                     output_vat_mydata=r["out_md"], input_vat_mydata=r["in_md"], payable_mydata=r["payable_md"], difference=r["diff"],
+                     reverse_charge_books=r["rc_books"], reverse_charge_mydata=r["rc_md"]) for r in views.vat(months)]
+
+
+@router.get("/receivables", summary="Ageing per customer")
+def receivables() -> list[dict]:
+    return views.receivables()
+
+
+@router.get("/payables", summary="What falls due per supplier")
+def payables() -> list[dict]:
+    return views.payables()

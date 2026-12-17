@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="{{ lang }}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}Tally{% endblock %} · {{ company }}</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="{{ prefix }}/static/css/app.css?v={{ v }}">
+<link rel="icon" href="{{ prefix }}/static/favicon.svg?v={{ v }}" type="image/svg+xml">
+<link rel="icon" href="{{ prefix }}/static/favicon-32.png?v={{ v }}" type="image/png" sizes="32x32">
+<link rel="apple-touch-icon" href="{{ prefix }}/static/apple-touch-icon.png?v={{ v }}">
+</head>
+<body>
+<header class="topbar">
+  <div class="topbar-inner">
+    <a class="brand" href="{{ prefix }}/" title="{{ company }}">Tally</a>
+    <nav class="nav" aria-label="{{ _('Sections') }}">
+      {% for href, label in [('/overview', _('Overview')), ('/', _('Today')), ('/sales', _('Sales')), ('/purchases', _('Purchases')), ('/bank', _('Bank')), ('/receivables', _('Receivables')), ('/vat', _('VAT & deadlines')), ('/findings', _('Findings')), ('/assistant', _('Assistant'))] %}
+        <a href="{{ prefix }}{{ href }}" {% if (href == '/' and path == '/') or (href != '/' and path.startswith(href)) %}aria-current="page"{% endif %}>{{ label }}</a>
+      {% endfor %}
+    </nav>
+    <div class="topbar-right lang">
+      <a href="?lang=el" {% if lang == 'el' %}aria-current="true"{% endif %}>ΕΛ</a>
+      <a href="?lang=en" {% if lang == 'en' %}aria-current="true"{% endif %}>EN</a>
+    </div>
+  </div>
+</header>
+{% if DEMO_MODE %}<div class="demo-banner" role="note">{{ _('Demo data. It resets every night, so changes made here do not last.') }}</div>{% endif %}
+<main>
+{% block content %}{% endblock %}
+</main>
+<footer class="foot">
+  <a href="{{ prefix }}/how-it-works">{{ _('How it works') }}</a> · <a href="{{ prefix }}/assumptions">{{ _('Assumptions') }}</a> · <a href="{{ prefix }}/made-to-fit">{{ _('Made to fit') }}</a> · <a href="{{ prefix }}/api/docs">API</a> · <a href="{{ prefix }}/search">{{ _('Search') }}</a>
+  <span class="muted">· {{ _('Synthetic data, no real company named.') }} {{ _('Data date') }} {{ as_of|dt }}</span>
+</footer>
+</body>
+</html>

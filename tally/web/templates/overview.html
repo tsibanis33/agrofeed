@@ -1,0 +1,83 @@
+{% extends "base.html" %}
+{% block title %}{{ _('Overview') }}{% endblock %}
+{% block content %}
+{% set k = ov.k %}
+<div class="page-head">
+  <div>
+    <p class="eyebrow">{{ _('What it changes') }}</p>
+    <h1 class="headline">{% if lang == 'el' %}Μέχρι τις {{ as_of|dt }}, {{ k.findings }} διαφορές ανάμεσα σε βιβλία, myDATA και τράπεζα: <span class="hl">{{ k.vat_at_risk|money(0) }}</span> ΦΠΑ σε κίνδυνο και <span class="hl">{{ k.bank_unexplained|money(0) }}</span> σε κινήσεις τράπεζας που τα βιβλία δεν εξηγούν.{% else %}By {{ as_of|dt }}, {{ k.findings }} differences between the books, myDATA and the bank: <span class="hl">{{ k.vat_at_risk|money(0) }}</span> of VAT at risk and <span class="hl">{{ k.bank_unexplained|money(0) }}</span> of bank movements the books do not explain.{% endif %}</h1>
+    <div class="sub">{{ _('Every figure on this page is computed from the books, the myDATA lists and the bank statements in this demo.') }}</div>
+  </div>
+</div>
+
+<div class="figures tiles">
+  <div class="figure"><div class="v">{{ k.vat_at_risk|kmoney }}</div><div class="k"><b>{{ _('VAT at risk') }}</b> {{ _('on invoices myDATA has and the books do not, or the other way round, or with other amounts.') }}</div></div>
+  <div class="figure"><div class="v">{{ (ov.unbooked_in.eur or 0)|kmoney }}</div><div class="k"><b>{{ _('received and not booked') }}</b> {{ _('in') }} {{ ov.unbooked_in.n or 0 }} {{ _('bank lines; the customers still look overdue in the books.') }}</div></div>
+  <div class="figure"><div class="v">{{ ov.hours_saved|num(0) }}<span class="unit">{{ _('hours a month') }}</span></div><div class="k"><b>{{ _('of ticking and comparing saved.') }}</b> {{ _('Basis in the table below.') }}</div></div>
+  <div class="figure"><div class="v">{{ (ov.auto_share * 100)|num(1) }} %</div><div class="k"><b>{{ _('matched without a person:') }}</b> {{ k.bank_matched + k.mydata_matched }} {{ _('of') }} {{ k.bank_lines + k.docs_all }} {{ _('bank lines and documents.') }}</div></div>
+</div>
+
+<div class="two-col" style="align-items:start">
+  <div class="panel">
+    <div class="panel-head"><h2>{{ _('What was found') }}</h2><span class="hint">{{ _('EUR, per area') }}</span></div>
+    <div class="table-wrap"><table>
+      <thead><tr><th>{{ _('Area') }}</th><th class="num">{{ _('Cases') }}</th><th class="num">{{ _('Amount') }}</th><th class="num">{{ _('VAT at risk') }}</th></tr></thead>
+      <tbody>{% for c in ov.cats %}<tr><td class="wrap"><a href="{{ prefix }}/findings?area={{ c.area }}">{{ c.el if lang == 'el' else c.en }}</a></td><td class="num">{{ c.n }}</td><td class="num">{{ c.eur|money(0) }}</td><td class="num">{{ c.vat|money(0) if c.vat else '—' }}</td></tr>{% endfor %}</tbody>
+    </table></div>
+    <div class="panel-body side-notes">
+      <p><span class="sev high"></span><b>{{ ov.dup|money(0) }}</b> {{ _('paid or booked twice (a supplier paid twice, an invoice entered twice).') }}</p>
+      <p><span class="sev high"></span><b>{{ ov.cheque_back|money(0) }}</b> {{ _('in a cheque that came back unpaid while the books still count it as collected.') }}</p>
+    </div>
+  </div>
+  <div class="panel">
+    <div class="panel-head"><h2>{{ _('Time by hand and with Tally') }}</h2><span class="hint">{{ _('per month at this volume') }}</span></div>
+    <div class="table-wrap"><table class="time-table">
+      <thead><tr><th>{{ _('Task') }}</th><th class="num">{{ _('Per month') }}</th><th class="num">{{ _('By hand') }}<span class="sub">{{ _('min each') }}</span></th><th class="num">Tally<span class="sub">{{ _('min each') }}</span></th><th class="num">{{ _('By hand') }}<span class="sub">{{ _('h / month') }}</span></th><th class="num">Tally<span class="sub">{{ _('h / month') }}</span></th></tr></thead>
+      <tbody>
+      {% set labels = {'bank': _('Tick bank lines against receipts and payments'), 'mydata': _('Compare documents with the myDATA lists'), 'vat': _('Prepare and cross-check the monthly VAT return'), 'chase': _('Chase one difference (same either way)')} %}
+      {% for r in ov.rows %}<tr><td class="wrap">{{ labels[r.key] }}</td><td class="num">{{ r.volume|num(0) }}</td><td class="num">{{ r.per_hand|num(1) }}</td><td class="num">{{ r.per_auto|num(1) }}</td><td class="num">{{ r.hours_hand|num(1) }}</td><td class="num">{{ r.hours_auto|num(1) }}</td></tr>{% endfor %}
+      </tbody>
+      <tfoot><tr><td>{{ _('Total') }}</td><td></td><td></td><td></td><td class="num">{{ ov.hours_hand|num(1) }}</td><td class="num">{{ ov.hours_auto|num(1) }}</td></tr></tfoot>
+    </table></div>
+    <div class="panel-body basis">
+      <p><b>{{ _('Basis.') }}</b> {{ _('Minutes are typical for an accounts clerk with the statement on one screen and the ERP on the other; the volume is this company\'s last 12 months. Chasing a difference takes the same time either way, so it is not counted as a saving. Replace with your own figures:') }} <code>TALLY_MINUTES_BANK_LINE</code>, <code>TALLY_MINUTES_MYDATA_DOC</code>, <code>TALLY_MINUTES_VAT_MONTH</code>, <code>TALLY_MINUTES_UNMATCHED</code>.</p>
+    </div>
+  </div>
+</div>
+
+<div class="two-col" style="margin-top:20px; align-items:stretch">
+  <div class="panel">
+    <div class="panel-head"><h2>{{ _('Today') }}</h2></div>
+    <ul class="ba-list panel-body">
+      <li>{{ _('Sales and purchases are exported from the ERP and compared with the myDATA lists in Excel, when there is time.') }}</li>
+      <li>{{ _('Bank statements are ticked line by line against receipts and payments.') }}</li>
+      <li>{{ _('A supplier invoice that never reached the books shows up when the supplier asks to be paid, or at the audit.') }}</li>
+      <li>{{ _('The VAT return is checked against myDATA in the last days of the month.') }}</li>
+      <li>{{ _('A cheque returned or a customer\'s transfer nobody booked leaves the customer looking overdue.') }}</li>
+    </ul>
+  </div>
+  <div class="panel">
+    <div class="panel-head"><h2>{{ _('With Tally') }}</h2></div>
+    <ul class="ba-list after panel-body">
+      <li>{{ _('Every night the ERP copy, myDATA and every bank account are compared; the morning starts with the list of differences.') }}</li>
+      <li>{{ _('Each difference names the document, the MARK or the bank line, the money and the VAT at stake, and what to do.') }}</li>
+      <li>{{ _('Unbooked receipts come with the customer and the invoices they pay.') }}</li>
+      <li>{{ _('The VAT of the month is known per day, books against myDATA, before the deadline.') }}</li>
+      <li>{{ _('Managers ask the assistant in plain Greek: who owes, what falls due, why the VAT differs.') }}</li>
+    </ul>
+  </div>
+</div>
+
+<div class="panel" style="margin-top:20px">
+  <div class="panel-head"><h2>{{ _('What stays with people') }}</h2></div>
+  <ul class="ba-list panel-body">
+    <li>{{ _('Tally reads; it does not post to the ERP, send to myDATA or pay. The accountant decides and enters the correction.') }}</li>
+    <li>{{ _('Why a supplier did not transmit an invoice, or why a customer paid less, is a phone call.') }}</li>
+    <li>{{ _('The VAT return is still prepared and signed by the accountant; Tally shows where it will differ.') }}</li>
+  </ul>
+  <div class="panel-body next-links" style="border-top:1px solid var(--rule-2)">
+    <span class="muted">{{ _('Where to look next') }}:</span>
+    <a class="btn" href="{{ prefix }}/findings">{{ _('Findings') }}</a><a class="btn" href="{{ prefix }}/bank?status=issues">{{ _('Bank') }}</a><a class="btn" href="{{ prefix }}/vat">{{ _('VAT & deadlines') }}</a><a class="btn" href="{{ prefix }}/assistant">{{ _('Assistant') }}</a>
+  </div>
+</div>
+{% endblock %}

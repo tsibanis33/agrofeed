@@ -1,0 +1,406 @@
+"""Read-side: every list and figure the pages, the API and the assistant server show. One function per question,
+plain dicts out. Nothing here writes."""
+from __future__ import annotations
+
+from collections import defaultdict
+from datetime import date, timedelta
+
+from .. import db
+from ..config import settings
+from .recon import d_, vat_months
+from .rules import AREAS, RULES
+
+KIND = {1351: "sale", 1151: "delivery", 1251: "purchase", 1381: "receipt", 1281: "payment", 1412: "ledger"}
+KIND_LABEL = {"sale": ("Πώληση", "Sale"), "delivery": ("Δελτίο αποστολής", "Delivery note"), "purchase": ("Αγορά", "Purchase"),
+              "receipt": ("Είσπραξη", "Receipt"), "payment": ("Πληρωμή", "Payment"), "ledger": ("Λογιστική εγγραφή", "Ledger entry")}
+
+OPEN_SQL = """round(f.SUMAMNT - coalesce((SELECT sum(AMOUNT) FROM TRDTRNMATCH m WHERE m.INVDOC = f.FINDOC), 0), 2)"""
+
+
+def as_of() -> date:
+    return settings.as_of
+
+
+# ---- findings ----------------------------------------------------------------------------------------------------------
+def findings(area: str | None = None, rule: str | None = None, trdr: int | None = None, findoc: int | None = None,
+             bank_txn_id: int | None = None, limit: int | None = None, month: str | None = None) -> list[dict]:
+    where, p = ["1=1"], {}
+    if month:
+        where.append("strftime('%Y-%m', f.ref_date) = :month")
+        p["month"] = month
+    for k, v in (("area", area), ("rule", rule), ("trdr", trdr), ("findoc", findoc), ("bank_txn_id", bank_txn_id)):
+        if v:
+            where.append(f"f.{k} = :{k}")
+            p[k] = v
+    sql = f"""SELECT f.*, t.NAME AS trader, t.CODE AS trader_code, d.FINCODE AS fincode
+              FROM finding f LEFT JOIN TRDR t ON t.TRDR = f.trdr LEFT JOIN FINDOC d ON d.FINDOC = f.findoc
+              WHERE {' AND '.join(where)}
+              ORDER BY CASE f.severity WHEN 'high' THEN 0 WHEN 'medium' THEN 1 ELSE 2 END, f.ref_date DESC, f.id"""
+    if limit:
+        sql += f" LIMIT {int(limit)}"
+    return db.q(sql, **p)
+
+
+def finding_summary() -> list[dict]:
+    rows = db.q("""SELECT area, rule, severity, count(*) AS n, round(sum(coalesce(abs(amount), 0)), 2) AS amount,
+                          round(sum(vat_at_risk), 2) AS vat FROM finding GROUP BY area, rule, severity""")
+    for r in rows:
+        r["el"], r["en"] = RULES[r["rule"]].el, RULES[r["rule"]].en
+    order = list(RULES)
+    return sorted(rows, key=lambda r: order.index(r["rule"]))
+
+
+def by_area() -> dict[str, dict]:
+    out = {a: dict(n=0, high=0, amount=0.0, vat=0.0, el=l[0], en=l[1]) for a, l in AREAS.items()}
+    for r in finding_summary():
+        a = out[r["area"]]
+        a["n"] += r["n"]
+        a["high"] += r["n"] if r["severity"] == "high" else 0
+        a["amount"] += r["amount"]
+        a["vat"] += r["vat"]
+    return out
+
+
+# ---- headline figures ----------------------------------------------------------------------------------------------------
+def kpis() -> dict:
+    ao = as_of()
+    k = {}
+    k["as_of"] = ao
+    k["year"] = ao.year
+    ytd = f"{ao.year}-01-01"
+    k["sales_ytd"] = db.scalar("""SELECT round(sum(CASE WHEN FPRMS='ΠΤΕ' THEN -NETAMNT ELSE NETAMNT END), 2) FROM FINDOC
+                                  WHERE SOSOURCE=1351 AND ISCANCEL=0 AND TRNDATE >= :y""", y=ytd) or 0
+    k["purchases_ytd"] = db.scalar("""SELECT round(sum(CASE WHEN FPRMS='ΠΙΣ' THEN -NETAMNT ELSE NETAMNT END), 2) FROM FINDOC
+                                      WHERE SOSOURCE=1251 AND ISCANCEL=0 AND TRNDATE >= :y""", y=ytd) or 0
+    k["docs_ytd"] = db.scalar("SELECT count(*) FROM FINDOC WHERE SOSOURCE IN (1351,1251,1151) AND TRNDATE >= :y", y=ytd)
+    k["docs_all"] = db.scalar("SELECT count(*) FROM FINDOC WHERE SOSOURCE IN (1351,1251,1151)")
+    k["mydata_docs"] = db.scalar("SELECT count(*) FROM mydata_doc")
+    k["mydata_matched"] = db.scalar("SELECT count(*) FROM mydata_match")
+    k["bank_lines"] = db.scalar("SELECT count(*) FROM bank_txn")
+    k["bank_matched"] = db.scalar("SELECT count(DISTINCT bank_txn_id) FROM bank_match")
+    k["bank_open"] = k["bank_lines"] - k["bank_matched"]
+    k["findings"] = db.scalar("SELECT count(*) FROM finding")
+    k["findings_high"] = db.scalar("SELECT count(*) FROM finding WHERE severity='high'")
+    k["vat_at_risk"] = db.scalar("SELECT round(sum(vat_at_risk), 2) FROM finding WHERE area IN ('sales','purchases')") or 0
+    k["bank_unexplained"] = db.scalar("SELECT round(sum(abs(amount)), 2) FROM finding WHERE area='bank'") or 0
+    rec = receivables()
+    k["receivables"] = round(sum(r["balance"] for r in rec), 2)
+    k["overdue"] = round(sum(r["overdue"] for r in rec), 2)
+    k["overdue_90"] = round(sum(r["b90"] for r in rec), 2)
+    k["over_limit"] = sum(1 for r in rec if r["limit"] and r["balance"] > r["limit"])
+    pay = payables()
+    k["payables"] = round(sum(r["balance"] for r in pay), 2)
+    k["due_14"] = round(sum(r["due_14"] for r in pay), 2)
+    k["cheques_portfolio"] = db.scalar("""SELECT round(sum(SUMAMNT), 2) FROM FINDOC WHERE CHEQUENO IS NOT NULL AND CHEQUEDUE > :d""",
+                                       d=ao.isoformat()) or 0
+    k["cash"] = round(sum(a["balance"] for a in bank_accounts()), 2)
+    k["last_run"] = db.one("SELECT * FROM run_log ORDER BY id DESC LIMIT 1")
+    return k
+
+
+# ---- documents ------------------------------------------------------------------------------------------------------------
+def documents(kind: str, q: str | None = None, status: str | None = None, month: str | None = None, trdr: int | None = None,
+              limit: int = 400) -> list[dict]:
+    src = {"sales": (1351, 1151), "purchases": (1251,), "money": (1381, 1281, 1412)}[kind]
+    where = [f"f.SOSOURCE IN ({','.join(map(str, src))})"]
+    p: dict = {}
+    if q:
+        where.append("(f.FINCODE LIKE :q OR t.NAME LIKE :q OR f.SUPINV LIKE :q OR f.MYDATA_MARK LIKE :q OR t.AFM LIKE :q)")
+        p["q"] = f"%{q}%"
+    if month:
+        where.append("strftime('%Y-%m', f.TRNDATE) = :m")
+        p["m"] = month
+    if trdr:
+        where.append("f.TRDR = :trdr")
+        p["trdr"] = trdr
+    if status == "issues":
+        where.append("EXISTS (SELECT 1 FROM finding x WHERE x.findoc = f.FINDOC)")
+    elif status == "nomark":
+        where.append("NOT EXISTS (SELECT 1 FROM mydata_match mm WHERE mm.findoc = f.FINDOC) AND f.ISCANCEL = 0")
+    elif status == "open":
+        where.append(f"f.SOSOURCE IN (1351, 1251) AND f.FPRMS NOT IN ('ΠΤΕ','ΠΙΣ') AND f.ISCANCEL = 0 AND {OPEN_SQL} > 0.005")
+    rows = db.q(f"""SELECT f.*, t.NAME AS trader, t.CODE AS trader_code, t.AFM AS afm, t.COUNTRY AS country,
+                           (SELECT md.mark FROM mydata_match mm JOIN mydata_doc md ON md.id = mm.mydata_id WHERE mm.findoc = f.FINDOC) AS md_mark,
+                           (SELECT group_concat(DISTINCT x.rule) FROM finding x WHERE x.findoc = f.FINDOC) AS rules,
+                           CASE WHEN f.SOSOURCE IN (1351, 1251) AND f.FPRMS NOT IN ('ΠΤΕ','ΠΙΣ') THEN {OPEN_SQL} END AS open,
+                           (SELECT count(*) FROM bank_match b WHERE b.findoc = f.FINDOC) AS bank_n
+                    FROM FINDOC f LEFT JOIN TRDR t ON t.TRDR = f.TRDR
+                    WHERE {' AND '.join(where)} ORDER BY f.TRNDATE DESC, f.FINDOC DESC LIMIT {int(limit)}""", **p)
+    return rows
+
+
+def doc_counts(kind: str) -> dict:
+    src = {"sales": "1351,1151", "purchases": "1251"}[kind]
+    r = db.one(f"""SELECT count(*) AS n,
+                          sum(CASE WHEN EXISTS (SELECT 1 FROM finding x WHERE x.findoc = f.FINDOC) THEN 1 ELSE 0 END) AS issues,
+                          sum(CASE WHEN NOT EXISTS (SELECT 1 FROM mydata_match mm WHERE mm.findoc = f.FINDOC) AND f.ISCANCEL = 0 THEN 1 ELSE 0 END) AS nomark,
+                          sum(CASE WHEN f.SOSOURCE IN (1351,1251) AND f.FPRMS NOT IN ('ΠΤΕ','ΠΙΣ') AND f.ISCANCEL = 0 AND {OPEN_SQL} > 0.005 THEN 1 ELSE 0 END) AS open
+                   FROM FINDOC f WHERE f.SOSOURCE IN ({src})""")
+    return r or {}
+
+
+def document(findoc: int) -> dict | None:
+    d = db.one("""SELECT f.*, t.NAME AS trader, t.CODE AS trader_code, t.AFM AS afm, t.COUNTRY AS country, t.IBAN AS trader_iban,
+                         r.FINCODE AS related_code
+                  FROM FINDOC f LEFT JOIN TRDR t ON t.TRDR = f.TRDR LEFT JOIN FINDOC r ON r.FINDOC = f.FINDOCS
+                  WHERE f.FINDOC = :id""", id=findoc)
+    if not d:
+        return None
+    d["kind"] = KIND[d["SOSOURCE"]]
+    d["lines"] = db.q("""SELECT l.*, m.CODE, m.NAME, m.NAME_EN, m.MTRUNIT FROM MTRLINES l JOIN MTRL m ON m.MTRL = l.MTRL
+                         WHERE l.FINDOC = :id ORDER BY l.LINENUM""", id=findoc)
+    d["mydata"] = db.one("""SELECT md.*, mm.how FROM mydata_match mm JOIN mydata_doc md ON md.id = mm.mydata_id WHERE mm.findoc = :id""",
+                         id=findoc)
+    d["settled_by"] = db.q("""SELECT m.AMOUNT, p.FINDOC, p.FINCODE, p.TRNDATE, p.PAYMODE, p.SOSOURCE FROM TRDTRNMATCH m
+                              JOIN FINDOC p ON p.FINDOC = m.PAYDOC WHERE m.INVDOC = :id ORDER BY p.TRNDATE""", id=findoc)
+    d["settles"] = db.q("""SELECT m.AMOUNT, i.FINDOC, i.FINCODE, i.TRNDATE, i.SUMAMNT FROM TRDTRNMATCH m
+                           JOIN FINDOC i ON i.FINDOC = m.INVDOC WHERE m.PAYDOC = :id ORDER BY i.TRNDATE""", id=findoc)
+    d["notes"] = db.q("SELECT FINDOC, FINCODE, TRNDATE, SUMAMNT, MYDATA_MARK FROM FINDOC WHERE SOSOURCE = 1151 AND FINDOCS = :id", id=findoc)
+    d["bank"] = db.q("""SELECT t.*, b.how, b.diff, a.name AS account FROM bank_match b JOIN bank_txn t ON t.id = b.bank_txn_id
+                        JOIN bank_account a ON a.id = t.account_id WHERE b.findoc = :id ORDER BY t.booked_on""", id=findoc)
+    d["findings"] = findings(findoc=findoc)
+    d["open"] = round(d["SUMAMNT"] - sum(x["AMOUNT"] for x in d["settled_by"]), 2) if d["SOSOURCE"] in (1351, 1251) else None
+    return d
+
+
+# ---- traders -------------------------------------------------------------------------------------------------------------
+def receivables() -> list[dict]:
+    ao = as_of()
+    rows = db.q(f"""SELECT f.TRDR, f.FINDOC, f.DUEDATE, f.TRNDATE, {OPEN_SQL} AS open FROM FINDOC f
+                    WHERE f.SOSOURCE = 1351 AND f.FPRMS <> 'ΠΤΕ' AND f.ISCANCEL = 0""")
+    cust = {t["TRDR"]: t for t in db.q("SELECT * FROM TRDR WHERE SODTYPE = 13")}
+    agg: dict[int, dict] = {}
+    for r in rows:
+        if r["open"] <= 0.005:
+            continue
+        t = cust[r["TRDR"]]
+        a = agg.setdefault(r["TRDR"], dict(trdr=r["TRDR"], code=t["CODE"], name=t["NAME"], category=t["TRDCATEGORY"], terms=t["PAYMENTDAYS"],
+                                           limit=t["CRDLIMIT"], paymode=t["PAYMODE"], balance=0.0, current=0.0, overdue=0.0, b30=0.0,
+                                           b60=0.0, b90=0.0, invoices=0, oldest_due=None))
+        late = (ao - d_(r["DUEDATE"])).days
+        a["balance"] += r["open"]
+        a["invoices"] += 1
+        if late <= 0:
+            a["current"] += r["open"]
+        else:
+            a["overdue"] += r["open"]
+            a["b30" if late <= 30 else "b60" if late <= 60 else "b90"] += r["open"]
+            a["oldest_due"] = min(a["oldest_due"] or d_(r["DUEDATE"]), d_(r["DUEDATE"]))
+    cheques = {r["TRDR"]: r["s"] for r in db.q("""SELECT TRDR, round(sum(SUMAMNT), 2) AS s FROM FINDOC
+                                                   WHERE CHEQUENO IS NOT NULL AND CHEQUEDUE > :d GROUP BY TRDR""", d=ao.isoformat())}
+    out = []
+    for a in agg.values():
+        for k in ("balance", "current", "overdue", "b30", "b60", "b90"):
+            a[k] = round(a[k], 2)
+        a["cheques"] = cheques.get(a["trdr"], 0.0)
+        a["days_late"] = (ao - a["oldest_due"]).days if a["oldest_due"] else 0
+        out.append(a)
+    return sorted(out, key=lambda a: -a["overdue"])
+
+
+def payables() -> list[dict]:
+    ao = as_of()
+    rows = db.q(f"""SELECT f.TRDR, f.FINDOC, f.FINCODE, f.SUPINV, f.DUEDATE, {OPEN_SQL} AS open FROM FINDOC f
+                    WHERE f.SOSOURCE = 1251 AND f.FPRMS <> 'ΠΙΣ' AND f.ISCANCEL = 0""")
+    sup = {t["TRDR"]: t for t in db.q("SELECT * FROM TRDR WHERE SODTYPE = 12")}
+    agg: dict[int, dict] = {}
+    for r in rows:
+        if r["open"] <= 0.005:
+            continue
+        t = sup[r["TRDR"]]
+        a = agg.setdefault(r["TRDR"], dict(trdr=r["TRDR"], code=t["CODE"], name=t["NAME"], category=t["TRDCATEGORY"], country=t["COUNTRY"],
+                                           balance=0.0, overdue=0.0, due_7=0.0, due_14=0.0, due_30=0.0, later=0.0, invoices=0, next_due=None))
+        days = (d_(r["DUEDATE"]) - ao).days
+        a["balance"] += r["open"]
+        a["invoices"] += 1
+        if days < 0:
+            a["overdue"] += r["open"]
+        if 0 <= days <= 7:
+            a["due_7"] += r["open"]
+        if days <= 14:
+            a["due_14"] += r["open"]
+        if 14 < days <= 30:
+            a["due_30"] += r["open"]
+        if days > 30:
+            a["later"] += r["open"]
+        if days >= 0:
+            a["next_due"] = min(a["next_due"] or d_(r["DUEDATE"]), d_(r["DUEDATE"]))
+    for a in agg.values():
+        for k in ("balance", "overdue", "due_7", "due_14", "due_30", "later"):
+            a[k] = round(a[k], 2)
+    return sorted(agg.values(), key=lambda a: -a["due_14"])
+
+
+def partner(trdr: int) -> dict | None:
+    t = db.one("SELECT * FROM TRDR WHERE TRDR = :id", id=trdr)
+    if not t:
+        return None
+    customer = t["SODTYPE"] == 13
+    t["role"] = "customer" if customer else "supplier"
+    t["docs"] = db.q(f"""SELECT f.*, CASE WHEN f.SOSOURCE IN (1351,1251) AND f.FPRMS NOT IN ('ΠΤΕ','ΠΙΣ') THEN {OPEN_SQL} END AS open,
+                                (SELECT group_concat(DISTINCT x.rule) FROM finding x WHERE x.findoc = f.FINDOC) AS rules
+                         FROM FINDOC f WHERE f.TRDR = :id ORDER BY f.TRNDATE DESC, f.FINDOC DESC""", id=trdr)
+    for d in t["docs"]:
+        d["kind"] = KIND[d["SOSOURCE"]]
+    ytd = f"{as_of().year}-01-01"
+    inv = [d for d in t["docs"] if d["SOSOURCE"] in (1351, 1251) and not d["ISCANCEL"]]
+    t["turnover_ytd"] = round(sum((-1 if d["FPRMS"] in ("ΠΤΕ", "ΠΙΣ") else 1) * d["NETAMNT"] for d in inv if str(d["TRNDATE"]) >= ytd), 2)
+    t["balance"] = round(sum(d["open"] or 0 for d in inv if d["FPRMS"] not in ("ΠΤΕ", "ΠΙΣ")), 2)
+    t["overdue"] = round(sum(d["open"] or 0 for d in inv if d["FPRMS"] not in ("ΠΤΕ", "ΠΙΣ") and d["DUEDATE"] and d_(d["DUEDATE"]) < as_of()), 2)
+    t["findings"] = findings(trdr=trdr)
+    t["afm_ok"] = None
+    from .recon import afm_valid
+    t["afm_ok"] = afm_valid(t["AFM"]) if t["COUNTRY"] == "GR" else None
+    # paying habit: average days from due date to the receipt that settled it
+    if customer:
+        r = db.one("""SELECT round(avg(julianday(p.TRNDATE) - julianday(i.DUEDATE)), 0) AS late, count(*) AS n
+                      FROM TRDTRNMATCH m JOIN FINDOC i ON i.FINDOC = m.INVDOC JOIN FINDOC p ON p.FINDOC = m.PAYDOC
+                      WHERE i.TRDR = :id AND p.SOSOURCE = 1381""", id=trdr)
+        t["avg_late"] = r["late"] if r and r["n"] >= 3 else None
+    return t
+
+
+def find_traders(q: str, limit: int = 12) -> list[dict]:
+    from rapidfuzz import fuzz, process
+    rows = db.q("SELECT TRDR, CODE, NAME, AFM, SODTYPE, CITY FROM TRDR")
+    exact = [r for r in rows if q.strip() and (q.strip() == r["AFM"] or q.strip().upper() == r["CODE"])]
+    if exact:
+        return exact
+    scored = process.extract(q, {r["TRDR"]: r["NAME"] for r in rows}, scorer=fuzz.WRatio, limit=limit)
+    by = {r["TRDR"]: r for r in rows}
+    return [dict(by[k], score=round(s)) for _n, s, k in scored if s >= 60]
+
+
+# ---- bank -----------------------------------------------------------------------------------------------------------------
+def bank_accounts() -> list[dict]:
+    rows = db.q("""SELECT a.*, round(a.opening_balance + coalesce(sum(t.amount), 0), 2) AS balance, count(t.id) AS lines,
+                          max(t.booked_on) AS last_line,
+                          sum(CASE WHEN t.id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM bank_match b WHERE b.bank_txn_id = t.id)
+                                   AND NOT EXISTS (SELECT 1 FROM finding f WHERE f.bank_txn_id = t.id) THEN 1 ELSE 0 END) AS unexplained
+                   FROM bank_account a LEFT JOIN bank_txn t ON t.account_id = a.id GROUP BY a.id ORDER BY a.id""")
+    for r in rows:
+        r["issues"] = db.scalar("""SELECT count(*) FROM finding f JOIN bank_txn t ON t.id = f.bank_txn_id WHERE t.account_id = :a""", a=r["id"])
+    return rows
+
+
+def bank_lines(account: int | None = None, status: str | None = None, q: str | None = None, month: str | None = None,
+               limit: int = 500) -> list[dict]:
+    where, p = ["1=1"], {}
+    if account:
+        where.append("t.account_id = :a")
+        p["a"] = account
+    if month:
+        where.append("strftime('%Y-%m', t.booked_on) = :m")
+        p["m"] = month
+    if q:
+        where.append("(t.description LIKE :q OR t.reference LIKE :q OR t.counterparty LIKE :q OR CAST(t.amount AS TEXT) LIKE :q)")
+        p["q"] = f"%{q}%"
+    if status == "issues":
+        where.append("EXISTS (SELECT 1 FROM finding f WHERE f.bank_txn_id = t.id) OR (b.findoc IS NOT NULL AND EXISTS (SELECT 1 FROM finding f2 WHERE f2.findoc = b.findoc AND f2.area = 'bank'))")
+    elif status == "matched":
+        where.append("b.bank_txn_id IS NOT NULL")
+    rows = db.q(f"""SELECT t.*, a.name AS account, b.how, b.diff, b.findoc, d.FINCODE AS fincode, d.TRDR AS trdr, tr.NAME AS trader,
+                           (SELECT group_concat(DISTINCT f.rule) FROM finding f WHERE f.bank_txn_id = t.id) AS rules
+                    FROM bank_txn t JOIN bank_account a ON a.id = t.account_id
+                    LEFT JOIN bank_match b ON b.bank_txn_id = t.id LEFT JOIN FINDOC d ON d.FINDOC = b.findoc
+                    LEFT JOIN TRDR tr ON tr.TRDR = d.TRDR
+                    WHERE {' AND '.join(where)} ORDER BY t.booked_on DESC, t.id DESC LIMIT {int(limit)}""", **p)
+    return rows
+
+
+def bank_flows(months: int = 12) -> list[dict]:
+    rows = db.q("""SELECT strftime('%Y-%m', booked_on) AS month,
+                          round(sum(CASE WHEN amount > 0 AND (counterparty_iban IS NULL OR counterparty_iban NOT IN (SELECT iban FROM bank_account)) THEN amount ELSE 0 END), 2) AS money_in,
+                          round(sum(CASE WHEN amount < 0 AND (counterparty_iban IS NULL OR counterparty_iban NOT IN (SELECT iban FROM bank_account)) THEN -amount ELSE 0 END), 2) AS money_out
+                   FROM bank_txn GROUP BY 1 ORDER BY 1""")
+    return rows[-months:]
+
+
+# ---- VAT and obligations ------------------------------------------------------------------------------------------------------
+def vat(months: int = 12) -> list[dict]:
+    return vat_months()[-months:]
+
+
+def _last_working(y: int, m: int) -> date:
+    n = date(y + (m == 12), m % 12 + 1, 1) - timedelta(days=1)
+    from ..synth.generate import working
+    while not working(n):
+        n -= timedelta(days=1)
+    return n
+
+
+def _next_working(d: date) -> date:
+    from ..synth.generate import working
+    while not working(d):
+        d += timedelta(days=1)
+    return d
+
+
+def obligations() -> list[dict]:
+    """The calendar of the next weeks, with what the data say about each one."""
+    ao = as_of()
+    prev = (ao.replace(day=1) - timedelta(days=1))
+    pm = f"{prev:%m/%Y}"
+    vm = {r["month"]: r for r in vat_months()}
+    vrow = vm.get(f"{prev:%Y-%m}")
+    out = []
+    s08 = db.scalar("SELECT count(*) FROM finding WHERE rule = 'S08'")
+    out.append(dict(due=date(ao.year, ao.month, 15) if ao.day <= 15 else _next_working(date(ao.year + (ao.month == 12), ao.month % 12 + 1, 15)),
+                    el=f"Τιμολόγηση δελτίων αποστολής {pm}", en=f"Invoice the delivery notes of {pm}",
+                    state="issue" if s08 else "ok",
+                    note_el=f"{s08} δελτία χωρίς τιμολόγιο εκπρόθεσμα" if s08 else "Όλα τα δελτία έχουν τιμολόγιο",
+                    note_en=f"{s08} delivery notes late for an invoice" if s08 else "Every delivery note is invoiced", link="/findings?rule=S08"))
+    eu_sales = db.scalar("SELECT count(*) FROM FINDOC WHERE FPRMS='ΤΕΠ' AND strftime('%Y-%m', TRNDATE) = :m", m=f"{prev:%Y-%m}")
+    out.append(dict(due=_next_working(date(ao.year, ao.month, 26)), el=f"Ανακεφαλαιωτικός πίνακας ενδοκοινοτικών (VIES) {pm}",
+                    en=f"EU sales list (VIES) {pm}", state="issue" if db.scalar("SELECT count(*) FROM finding WHERE rule='C03'") else "ok",
+                    note_el=f"{eu_sales} ενδοκοινοτικές παραδόσεις· έλεγχος ΑΦΜ ΕΕ πελατών", note_en=f"{eu_sales} intra-EU supplies; customers' EU VAT numbers checked",
+                    link="/findings?rule=C03"))
+    diff = vrow["diff"] if vrow else 0
+    out.append(dict(due=_last_working(ao.year, ao.month), el=f"Περιοδική δήλωση ΦΠΑ (Φ2) {pm}", en=f"Periodic VAT return {pm}",
+                    state="issue" if abs(diff) > 1 or (vrow and abs(vrow["rc_diff"]) > 1) else "ok",
+                    note_el=(f"Προς απόδοση {vrow['payable_books']:,.2f} € κατά τα βιβλία· διαφορά με myDATA {diff:,.2f} €".replace(",", "X").replace(".", ",").replace("X", ".")) if vrow else "",
+                    note_en=(f"Payable €{vrow['payable_books']:,.2f} per the books; difference with myDATA €{diff:,.2f}") if vrow else "",
+                    link="/vat"))
+    unclassified = db.scalar("SELECT count(*) FROM finding WHERE rule IN ('S06','P04')")
+    out.append(dict(due=_last_working(ao.year, ao.month), el="Χαρακτηρισμοί εσόδων και εξόδων στο myDATA", en="Income and expense classifications in myDATA",
+                    state="issue" if unclassified else "ok", note_el=f"{unclassified} παραστατικά χωρίς χαρακτηρισμό", note_en=f"{unclassified} documents not classified",
+                    link="/findings?area=purchases"))
+    out.append(dict(due=_last_working(ao.year, ao.month), el=f"ΑΠΔ e-ΕΦΚΑ και ΦΜΥ μισθοδοσίας {pm}", en=f"Social security and payroll tax returns {pm}",
+                    state="calendar", note_el="Από το ημερολόγιο· η μισθοδοσία δεν είναι σε αυτό το demo", note_en="From the calendar; payroll is not in this demo",
+                    link=None))
+    return sorted(out, key=lambda o: o["due"])
+
+
+def months_available() -> list[str]:
+    return [r["m"] for r in db.q("SELECT DISTINCT strftime('%Y-%m', TRNDATE) AS m FROM FINDOC ORDER BY 1 DESC")]
+
+
+def sales_by_month() -> list[dict]:
+    return db.q("""SELECT strftime('%Y-%m', TRNDATE) AS month,
+                          round(sum(CASE WHEN SOSOURCE=1351 AND FPRMS<>'ΠΤΕ' THEN NETAMNT WHEN SOSOURCE=1351 THEN -NETAMNT ELSE 0 END), 2) AS sales,
+                          round(sum(CASE WHEN SOSOURCE=1251 AND FPRMS<>'ΠΙΣ' THEN NETAMNT WHEN SOSOURCE=1251 THEN -NETAMNT ELSE 0 END), 2) AS purchases
+                   FROM FINDOC WHERE ISCANCEL = 0 AND SOSOURCE IN (1351, 1251) GROUP BY 1 ORDER BY 1""")
+
+
+def table_counts() -> list[dict]:
+    names = [("COMPANY", "src"), ("TRDR", "src"), ("MTRL", "src"), ("FINDOC", "src"), ("MTRLINES", "src"), ("TRDTRNMATCH", "src"),
+             ("mydata_doc", "ext"), ("bank_account", "ext"), ("bank_txn", "ext"), ("mydata_match", "derived"), ("bank_match", "derived"),
+             ("finding", "derived"), ("run_log", "derived")]
+    return [dict(name=n, kind=k, rows=db.scalar(f"SELECT count(*) FROM {n}")) for n, k in names]
+
+
+def by_trader_month_sales(year: int | None = None) -> list[dict]:
+    y = year or as_of().year
+    return db.q("""SELECT t.TRDR, t.NAME, t.TRDCATEGORY AS category,
+                          round(sum(CASE WHEN f.FPRMS='ΠΤΕ' THEN -f.NETAMNT ELSE f.NETAMNT END), 2) AS net
+                   FROM FINDOC f JOIN TRDR t ON t.TRDR = f.TRDR
+                   WHERE f.SOSOURCE = 1351 AND f.ISCANCEL = 0 AND strftime('%Y', f.TRNDATE) = :y
+                   GROUP BY t.TRDR ORDER BY net DESC""", y=str(y))
+
+
+def sales_by_category(year: int | None = None) -> list[dict]:
+    rows = by_trader_month_sales(year)
+    agg = defaultdict(float)
+    for r in rows:
+        agg[r["category"]] += r["net"]
+    return [dict(category=k, net=round(v, 2)) for k, v in sorted(agg.items(), key=lambda kv: -kv[1])]

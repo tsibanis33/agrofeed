@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% from "partials/macros.html" import page_intro %}
+{% block title %}{{ _('Receivables') }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1>{{ _('Receivables and payables') }}</h1><div class="sub">{{ _('Open invoices including VAT, by due date, at') }} {{ as_of|dt }}.</div></div>
+</div>
+{{ page_intro(_('What customers owe and what is owed to suppliers, from the invoices still open after every receipt, payment and credit note. Cheques received count as paid until they come back.')) }}
+<div class="figures">
+  <div class="figure"><div class="v">{{ k.receivables|kmoney }}</div><div class="k">{{ _('customers owe') }}</div></div>
+  <div class="figure"><div class="v is-error">{{ k.overdue|kmoney }}</div><div class="k">{{ _('overdue') }}</div></div>
+  <div class="figure"><div class="v is-warning">{{ k.overdue_90|kmoney }}</div><div class="k">{{ _('more than 60 days late') }}</div></div>
+  <div class="figure"><div class="v">{{ k.cheques_portfolio|kmoney }}</div><div class="k">{{ _('cheques held, not yet due') }}</div></div>
+  <div class="figure"><div class="v">{{ k.payables|kmoney }}</div><div class="k">{{ _('owed to suppliers') }}</div></div>
+  <div class="figure"><div class="v">{{ k.due_14|kmoney }}</div><div class="k">{{ _('to pay in the next 14 days') }}</div></div>
+</div>
+<div class="panel">
+  <div class="panel-head"><nav class="queue-tabs">
+    <a href="{{ prefix }}/receivables?tab=customers" {% if tab == 'customers' %}aria-current="page"{% endif %}>{{ _('Customers') }} · {{ rec|length }}</a>
+    <a href="{{ prefix }}/receivables?tab=suppliers" {% if tab == 'suppliers' %}aria-current="page"{% endif %}>{{ _('Suppliers') }} · {{ pay|length }}</a>
+  </nav></div>
+  {% if tab == 'customers' %}
+  <div class="table-wrap"><table>
+    <thead><tr><th>{{ _('Customer') }}</th><th class="num">{{ _('Owes') }}</th><th class="num">{{ _('Not due') }}</th><th class="num">1–30</th><th class="num">31–60</th><th class="num">&gt; 60</th><th class="num">{{ _('Cheques held') }}</th><th class="num">{{ _('Credit limit') }}</th><th>{{ _('Terms') }}</th></tr></thead>
+    <tbody>
+    {% for r in rec %}
+      <tr {% if r.b90 > 0 %}class="is-blocked"{% endif %}>
+        <td><a href="{{ prefix }}/partner/{{ r.trdr }}">{{ r.name }}</a><span class="sub">{{ r.code }} · {{ r.category }}</span></td>
+        <td class="num"><b>{{ r.balance|money }}</b></td><td class="num">{{ r.current|money }}</td>
+        <td class="num">{{ r.b30|money if r.b30 else '—' }}</td><td class="num {% if r.b60 %}t-warning{% endif %}">{{ r.b60|money if r.b60 else '—' }}</td><td class="num {% if r.b90 %}t-error{% endif %}">{{ r.b90|money if r.b90 else '—' }}</td>
+        <td class="num">{{ r.cheques|money if r.cheques else '—' }}</td>
+        <td class="num {% if r.limit and r.balance > r.limit %}t-error{% endif %}">{{ r.limit|money(0) if r.limit else '—' }}</td>
+        <td>{{ r.terms }} {{ _('days') }}<span class="sub">{{ r.paymode }}</span></td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  {% else %}
+  <div class="table-wrap"><table>
+    <thead><tr><th>{{ _('Supplier') }}</th><th class="num">{{ _('Owed') }}</th><th class="num">{{ _('Overdue') }}</th><th class="num">{{ _('Next 7 days') }}</th><th class="num">{{ _('Next 14 days') }}</th><th class="num">15–30</th><th class="num">{{ _('Later') }}</th><th>{{ _('Next due') }}</th></tr></thead>
+    <tbody>
+    {% for r in pay %}
+      <tr><td><a href="{{ prefix }}/partner/{{ r.trdr }}">{{ r.name }}</a><span class="sub">{{ r.code }} · {{ r.category }}{% if r.country != 'GR' %} · {{ r.country }}{% endif %}</span></td>
+        <td class="num"><b>{{ r.balance|money }}</b></td><td class="num {% if r.overdue %}t-error{% endif %}">{{ r.overdue|money if r.overdue else '—' }}</td>
+        <td class="num">{{ r.due_7|money if r.due_7 else '—' }}</td><td class="num">{{ r.due_14|money if r.due_14 else '—' }}</td><td class="num">{{ r.due_30|money if r.due_30 else '—' }}</td><td class="num">{{ r.later|money if r.later else '—' }}</td>
+        <td>{{ r.next_due|dt if r.next_due else '—' }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  {% endif %}
+</div>
+{% endblock %}

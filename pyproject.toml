@@ -1,0 +1,34 @@
+[project]
+name = "tally"
+version = "0.1.0"
+description = "Feed-mill accounting control: sales, purchases, myDATA, bank and VAT reconciled, with an assistant server, on synthetic data"
+requires-python = ">=3.11"
+dependencies = [
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.30",
+    "sqlalchemy>=2.0",
+    "jinja2>=3.1",
+    "python-multipart>=0.0.9",
+    "pydantic-settings>=2.0",
+    "rapidfuzz>=3",
+    "mcp>=2.3,<3",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "httpx>=0.27"]
+
+[project.scripts]
+tally = "tally.cli:main"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["tally*"]
+
+[tool.setuptools.package-data]
+tally = ["web/templates/**/*.html", "web/static/**/*", "schema.sql"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

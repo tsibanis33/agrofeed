@@ -1,0 +1,348 @@
+from __future__ import annotations
+
+import contextvars
+import hashlib
+import math
+from contextlib import asynccontextmanager
+from datetime import date
+from pathlib import Path
+from urllib.parse import urlencode
+
+from fastapi import FastAPI, Form, HTTPException, Request
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.staticfiles import StaticFiles
+from fastapi.templating import Jinja2Templates
+from starlette.exceptions import HTTPException as StarletteHTTPException
+
+from .. import db
+from ..config import settings
+from ..domain import views
+from ..domain.rules import AREAS, RULES
+from ..i18n import T
+from . import howitworks
+from .api import router as api_router
+
+HERE = Path(__file__).parent
+LANG: contextvars.ContextVar[str] = contextvars.ContextVar("lang", default=settings.default_lang)
+
+API_DESCRIPTION = """The books of a feed mill reconciled with the tax authority's myDATA and with the bank, read-only.
+
+* **Summary**: the headline figures and the findings per area.
+* **Findings**: every difference found, with the rule, the money and the VAT at stake, and what to do.
+* **Documents**: sales, purchases, receipts and payments from the ERP, each with its myDATA status and bank match.
+* **Bank**: statement lines with what each one was matched to.
+* **VAT**: output and input VAT per month, books against myDATA.
+* **Receivables / payables**: ageing per customer, what falls due per supplier.
+
+Runs on synthetic data; no real company is named."""
+
+
+@asynccontextmanager
+async def lifespan(_app):
+    from ..assistant.server import mcp_lifespan
+    async with mcp_lifespan():
+        yield
+
+
+app = FastAPI(title="Tally API", version="1.0.0", description=API_DESCRIPTION, docs_url="/api/docs", redoc_url=None,
+              openapi_url="/api/openapi.json", lifespan=lifespan)
+app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
+app.include_router(api_router)
+
+
+def _mount_mcp():
+    from ..assistant.server import http_app
+    app.mount("/mcp", http_app())
+
+
+_mount_mcp()
+templates = Jinja2Templates(directory=HERE / "templates")
+
+
+def _asset_version() -> str:
+    h = hashlib.sha256()
+    for f in sorted((HERE / "static").rglob("*")):
+        if f.is_file():
+            h.update(f.read_bytes())
+    return h.hexdigest()[:10]
+
+
+templates.env.globals["v"] = _asset_version()
+
+
+def prefix_of(request: Request) -> str:
+    return request.scope.get("root_path", "").rstrip("/")
+
+
+def route_path(request: Request) -> str:
+    p, rp = request.url.path, prefix_of(request)
+    return (p[len(rp):] or "/") if rp and (p == rp or p.startswith(rp + "/")) else p
+
+
+@app.middleware("http")
+async def keep_prefix_on_redirects(request: Request, call_next):
+    lang = request.query_params.get("lang") or request.cookies.get("lang") or settings.default_lang
+    LANG.set(lang if lang in ("el", "en") else "el")
+    resp = await call_next(request)
+    loc, rp = resp.headers.get("location"), prefix_of(request)
+    if rp and loc and loc.startswith("/") and not loc.startswith("//") and loc != rp and not loc.startswith(rp + "/"):
+        resp.headers["location"] = rp + loc
+    return resp
+
+
+# ---- formatting -------------------------------------------------------------------------------------------------------
+def _(s: str) -> str:
+    return T.get(s, s) if LANG.get() == "el" else s
+
+
+def num(v, d: int = 2) -> str:
+    if v is None or (isinstance(v, float) and (math.isnan(v) or math.isinf(v))):
+        return "—"
+    s = f"{v:,.{d}f}"
+    return s.replace(",", "X").replace(".", ",").replace("X", ".") if LANG.get() == "el" else s
+
+
+def money(v, d: int = 2) -> str:
+    if v is None:
+        return "—"
+    return f"{num(v, d)} €" if LANG.get() == "el" else ("-" if v < 0 else "") + f"€{num(abs(v), d)}"
+
+
+def kmoney(v) -> str:
+    """Compact: 1,2 εκ. € / 845 χιλ. €."""
+    if v is None:
+        return "—"
+    a = abs(v)
+    if a >= 1_000_000:
+        return (f"{num(v / 1e6, 2)} εκ. €" if LANG.get() == "el" else f"€{num(v / 1e6, 2)}m")
+    if a >= 10_000:
+        return (f"{num(v / 1e3, 0)} χιλ. €" if LANG.get() == "el" else f"€{num(v / 1e3, 0)}k")
+    return money(v, 0)
+
+
+def dt(v) -> str:
+    if not v:
+        return "—"
+    v = v if isinstance(v, date) else date.fromisoformat(str(v)[:10])
+    return v.strftime("%d/%m/%Y")
+
+
+def month_label(m: str) -> str:
+    y, mm = m.split("-")
+    el = ["Ιαν", "Φεβ", "Μαρ", "Απρ", "Μαΐ", "Ιουν", "Ιουλ", "Αυγ", "Σεπ", "Οκτ", "Νοε", "Δεκ"]
+    en = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+    return f"{(el if LANG.get() == 'el' else en)[int(mm) - 1]} {y}"
+
+
+def loc(row, key: str) -> str:
+    """Pick the language column: msg -> msg_el / msg_en; el/en tuples too."""
+    if isinstance(row, (tuple, list)):
+        return row[0] if LANG.get() == "el" else row[1]
+    return row.get(f"{key}_{LANG.get()}") or row.get(f"{key}_el") or ""
+
+
+def rule_title(code: str) -> str:
+    r = RULES[code]
+    return r.el if LANG.get() == "el" else r.en
+
+
+def kind_label(k: str) -> str:
+    return loc(views.KIND_LABEL[k], "")
+
+
+def qs(request: Request, **kw) -> str:
+    p = dict(request.query_params)
+    p.update({k: v for k, v in kw.items() if v is not None})
+    for k, v in kw.items():
+        if v is None:
+            p.pop(k, None)
+    return "?" + urlencode(p) if p else ""
+
+
+templates.env.filters.update({"num": num, "money": money, "kmoney": kmoney, "dt": dt, "month": month_label})
+templates.env.globals.update({"_": _, "loc": loc, "rule_title": rule_title, "RULES": RULES, "AREAS": AREAS, "settings": settings,
+                              "kind_label": kind_label, "qs": qs})
+
+
+def render(request: Request, name: str, **ctx):
+    ctx.update(request=request, path=route_path(request), prefix=prefix_of(request), DEMO_MODE=settings.demo_mode, lang=LANG.get(),
+               company=settings.company_name if LANG.get() == "el" else settings.company_name_en, as_of=settings.as_of)
+    ctx.setdefault("verified", views_verified())
+    resp = templates.TemplateResponse(request, name, ctx)
+    if request.query_params.get("lang") in ("el", "en"):
+        resp.set_cookie("lang", request.query_params["lang"], max_age=3600 * 24 * 365, samesite="lax")
+    return resp
+
+
+def views_verified() -> dict | None:
+    try:
+        from ..domain.recon import verify
+        v = verify()
+        return {"planted": v["planted"], "found": v["planted_found"]}
+    except Exception:  # no data yet; the page says so
+        return None
+
+
+def need_data(request: Request):
+    if not db.has_data():
+        return render(request, "error.html", code=503, message=_("No data yet. Run `tally seed` first."))
+    return None
+
+
+# ---- errors ------------------------------------------------------------------------------------------------------------
+@app.exception_handler(StarletteHTTPException)
+async def http_error(request: Request, exc: StarletteHTTPException):
+    if route_path(request).startswith("/api/") or route_path(request).startswith("/mcp"):
+        return JSONResponse({"detail": exc.detail}, status_code=exc.status_code)
+    resp = render(request, "error.html", code=exc.status_code, message=_("Not found") if exc.status_code == 404 else str(exc.detail))
+    resp.status_code = exc.status_code
+    return resp
+
+
+# ---- pages -------------------------------------------------------------------------------------------------------------
+@app.get("/", response_class=HTMLResponse, include_in_schema=False)
+def today(request: Request):
+    if (r := need_data(request)):
+        return r
+    return render(request, "today.html", k=views.kpis(), areas=views.by_area(), top=views.findings(limit=12),
+                  cal=views.obligations(), accounts=views.bank_accounts(), flows=views.sales_by_month()[-12:])
+
+
+@app.get("/overview", response_class=HTMLResponse, include_in_schema=False)
+def overview(request: Request):
+    if (r := need_data(request)):
+        return r
+    from ..domain.overview import overview as ov
+    return render(request, "overview.html", ov=ov())
+
+
+@app.get("/sales", response_class=HTMLResponse, include_in_schema=False)
+def sales(request: Request, q: str | None = None, status: str | None = None, month: str | None = None):
+    if (r := need_data(request)):
+        return r
+    return render(request, "documents.html", kind="sales", rows=views.documents("sales", q, status, month), q=q, status=status, month=month,
+                  counts=views.doc_counts("sales"), months=views.months_available(), summary=[s for s in views.finding_summary() if s["area"] == "sales"])
+
+
+@app.get("/purchases", response_class=HTMLResponse, include_in_schema=False)
+def purchases(request: Request, q: str | None = None, status: str | None = None, month: str | None = None):
+    if (r := need_data(request)):
+        return r
+    return render(request, "documents.html", kind="purchases", rows=views.documents("purchases", q, status, month), q=q, status=status,
+                  month=month, counts=views.doc_counts("purchases"), months=views.months_available(),
+                  summary=[s for s in views.finding_summary() if s["area"] == "purchases"])
+
+
+@app.get("/doc/{findoc}", response_class=HTMLResponse, include_in_schema=False)
+def doc(request: Request, findoc: int):
+    if (r := need_data(request)):
+        return r
+    d = views.document(findoc)
+    if not d:
+        raise HTTPException(404)
+    return render(request, "document.html", d=d)
+
+
+@app.get("/partner/{trdr}", response_class=HTMLResponse, include_in_schema=False)
+def partner(request: Request, trdr: int):
+    if (r := need_data(request)):
+        return r
+    t = views.partner(trdr)
+    if not t:
+        raise HTTPException(404)
+    return render(request, "partner.html", t=t)
+
+
+@app.get("/bank", response_class=HTMLResponse, include_in_schema=False)
+def bank(request: Request, account: int | None = None, status: str | None = None, q: str | None = None, month: str | None = None):
+    if (r := need_data(request)):
+        return r
+    return render(request, "bank.html", accounts=views.bank_accounts(), rows=views.bank_lines(account, status, q, month), account=account,
+                  status=status, q=q, month=month, months=views.months_available(), flows=views.bank_flows(),
+                  issues=views.findings(area="bank"))
+
+
+@app.get("/receivables", response_class=HTMLResponse, include_in_schema=False)
+def receivables(request: Request, tab: str = "customers"):
+    if (r := need_data(request)):
+        return r
+    return render(request, "receivables.html", tab=tab, rec=views.receivables(), pay=views.payables(), k=views.kpis())
+
+
+@app.get("/vat", response_class=HTMLResponse, include_in_schema=False)
+def vat(request: Request):
+    if (r := need_data(request)):
+        return r
+    return render(request, "vat.html", rows=views.vat(12), cal=views.obligations(), issues=views.findings(area="vat") + views.findings(area="compliance"))
+
+
+@app.get("/findings", response_class=HTMLResponse, include_in_schema=False)
+def findings_page(request: Request, area: str | None = None, rule: str | None = None, month: str | None = None):
+    if (r := need_data(request)):
+        return r
+    return render(request, "findings.html", rows=views.findings(area=area or None, rule=rule or None, month=month or None), area=area, rule=rule,
+                  month=month, summary=views.finding_summary())
+
+
+@app.get("/search", response_class=HTMLResponse, include_in_schema=False)
+def search(request: Request, q: str = ""):
+    if (r := need_data(request)):
+        return r
+    traders = views.find_traders(q) if q else []
+    docs = (views.documents("sales", q, limit=30) + views.documents("purchases", q, limit=30)) if q else []
+    if len(traders) == 1 and not docs:
+        return RedirectResponse(f"/partner/{traders[0]['TRDR']}", status_code=303)
+    return render(request, "search.html", q=q, traders=traders, docs=docs)
+
+
+@app.get("/assistant", response_class=HTMLResponse, include_in_schema=False)
+def assistant(request: Request, tool: str | None = None, arg: str | None = None):
+    if (r := need_data(request)):
+        return r
+    from ..assistant import tools as at
+    out = None
+    if tool:
+        out = at.run_tool(tool, arg)
+    base = str(request.base_url).rstrip("/") + prefix_of(request)
+    return render(request, "assistant.html", tools=at.TOOL_CARDS, tool=tool, arg=arg or "", out=out, mcp_url=base + "/mcp/",
+                  examples=at.EXAMPLES)
+
+
+@app.get("/how-it-works", response_class=HTMLResponse, include_in_schema=False)
+def how_it_works(request: Request):
+    if (r := need_data(request)):
+        return r
+    return render(request, "how_it_works.html", tables=views.table_counts(), tests=howitworks.test_modules(), arch=howitworks.arch_svg(LANG.get()))
+
+
+@app.get("/assumptions", response_class=HTMLResponse, include_in_schema=False)
+def assumptions(request: Request):
+    return render(request, "assumptions.html")
+
+
+@app.get("/made-to-fit", response_class=HTMLResponse, include_in_schema=False)
+def made_to_fit(request: Request):
+    if (r := need_data(request)):
+        return r
+    n = {t["name"]: t["rows"] for t in views.table_counts()}
+    n["customers"] = db.scalar("SELECT count(*) FROM TRDR WHERE SODTYPE = 13")
+    n["suppliers"] = db.scalar("SELECT count(*) FROM TRDR WHERE SODTYPE = 12")
+    return render(request, "made_to_fit.html", n=n)
+
+
+@app.post("/run", include_in_schema=False)
+def rerun(request: Request):
+    from ..domain.recon import run
+    run()
+    return RedirectResponse(request.headers.get("referer") or "/", status_code=303)
+
+
+@app.post("/new-data", include_in_schema=False)
+def new_data(request: Request, seed: int | None = Form(None)):
+    import random
+
+    from ..domain.recon import run
+    from ..synth.generate import generate
+    generate(seed=seed if seed is not None else random.randint(1, 10_000_000))
+    run()
+    return RedirectResponse("/", status_code=303)
