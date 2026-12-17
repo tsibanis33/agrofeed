@@ -7,7 +7,7 @@
   --panel-2: #f8f9f8;
   --ink: #1a2329;
   --ink-2: #5c6970;
-  --ink-3: #8a959b;
+  --ink-3: #647077;  /* 4.5:1 or more on every surface: it carries text */
   --rule: #d3d9da;
   --rule-2: #e6eaea;
   --cobalt: #2f6b4f;
@@ -249,8 +249,7 @@ dl.kv dd { margin: 0; }
 
 @media (max-width: 720px) {
   .topbar-inner { height: auto; padding: 8px var(--gutter); flex-wrap: wrap; gap: 8px; }
-  .nav { margin-left: 0; width: 100%; overflow-x: auto; }
-  .topbar-right { display: none; }
+  .nav { margin-left: 0; width: 100%; overflow-x: auto; order: 3; }  /* the brand and the language share the first line */
   main { padding-top: 16px; }
   h1 { font-size: 22px; }
   .figure { padding-right: 8px; margin-right: 8px; }
@@ -420,3 +419,12 @@ pre.tool-out { white-space: pre-wrap; background: var(--panel-2); border: 1px so
 .nav { overflow-x: auto; }
 .foot { max-width: var(--max); margin: 0 auto; padding: 0 var(--gutter) 40px; font-size: var(--fs-0); color: var(--ink-2); }
 .co { color: var(--ink-2); font-size: var(--fs-0); }
+
+th .sub { display: block; font-weight: 400; color: var(--ink-3); }
+td.rule { white-space: normal; min-width: 11em; }
+/* links inside running text are told apart by more than colour */
+p a, .sub a, .foot a, .figure .k a { text-decoration: underline; text-underline-offset: 2px; }
+.rules-and-findings { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 8fr); gap: 20px; align-items: start; }
+.rules-and-findings > .panel + .panel { margin-top: 0; }
+@media (max-width: 980px) { .rules-and-findings { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 720px) { td.msg { min-width: 18em; } }

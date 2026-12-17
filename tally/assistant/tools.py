@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 import sqlite3
+import time
 from collections import defaultdict
 from datetime import date, timedelta
 
@@ -20,6 +21,9 @@ def eur(v) -> str:
     return f"{v:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".") + " €"
 
 
+PLAIN = {"QTY1", "qty", "VATPRC", "score"}  # numbers that are not money
+
+
 def table(rows: list[dict], cols: list[tuple[str, str]], limit: int = 60) -> str:
     if not rows:
         return "(none)"
@@ -30,7 +34,7 @@ def table(rows: list[dict], cols: list[tuple[str, str]], limit: int = 60) -> str
         for k, _h in cols:
             v = r.get(k)
             if isinstance(v, float):
-                v = eur(v)
+                v = eur(v).removesuffix(" €") if k in PLAIN else eur(v)
             cells.append("" if v is None else str(v).replace("|", "/"))
         body.append("| " + " | ".join(cells) + " |")
     more = f"\n... and {len(rows) - limit} more (ask with a filter)" if len(rows) > limit else ""
@@ -67,6 +71,10 @@ def _period(p: str | None) -> tuple[date, date, str]:
         e = date(y + (qn == 4), (3 * qn) % 12 + 1, 1) - timedelta(days=1)
         return s, min(e, ao), f"Q{qn} {y}"
     raise ValueError(f"period '{p}' not understood: use ytd, last12, month, last month, YYYY, YYYY-MM or YYYY-Q1..Q4")
+
+
+def _year_earlier(d: date) -> date:
+    return d.replace(year=d.year - 1, day=28) if (d.month, d.day) == (2, 29) else d.replace(year=d.year - 1)
 
 
 def _trader(name: str, role: int | None = None) -> tuple[dict | None, str]:
@@ -165,8 +173,7 @@ def _turnover(src: int, credit: str, s: date, e: date, label: str, by: str, titl
         cols = [("k", by), ("docs", "documents"), ("net", "net"), ("vat", "VAT")]
     total = round(sum(r["net"] for r in rows), 2)
     py = db.scalar(f"""SELECT round(sum({sign} * f.NETAMNT), 2) FROM FINDOC f WHERE f.SOSOURCE = :src AND f.ISCANCEL = 0
-                       AND f.TRNDATE BETWEEN :s AND :e""", src=src, s=s.replace(year=s.year - 1).isoformat(),
-                   e=e.replace(year=e.year - 1).isoformat())
+                       AND f.TRNDATE BETWEEN :s AND :e""", src=src, s=_year_earlier(s).isoformat(), e=_year_earlier(e).isoformat())
     cmp = f" Same days a year earlier: {eur(py)} ({(total / py - 1) * 100:+.1f} %)." if py else " No data for the same days a year earlier."
     return header() + f"{title} {label}, before VAT: {eur(total)}.{cmp}\n" + table(rows, cols)
 
@@ -174,6 +181,8 @@ def _turnover(src: int, credit: str, s: date, e: date, label: str, by: str, titl
 def mydata_status(direction: str = "both", month: str | None = None) -> str:
     """The books against myDATA: how many documents match, which are missing on either side, where amounts differ and what
     is not classified. direction: income, expense or both. month: YYYY-MM (default: all)."""
+    if direction not in ("income", "expense", "both"):
+        return "direction must be income, expense or both."
     out = [header()]
     for dirn, srcs, areas in (("income", "1351,1151", "sales"), ("expense", "1251", "purchases")):
         if direction not in ("both", dirn):
@@ -183,8 +192,8 @@ def mydata_status(direction: str = "both", month: str | None = None) -> str:
         books = db.scalar(f"SELECT count(*) FROM FINDOC f WHERE f.SOSOURCE IN ({srcs}) AND f.ISCANCEL = 0{mf}", **p)
         matched = db.scalar(f"""SELECT count(*) FROM FINDOC f JOIN mydata_match mm ON mm.findoc = f.FINDOC
                                 WHERE f.SOSOURCE IN ({srcs}) AND f.ISCANCEL = 0{mf}""", **p)
-        mdn = db.scalar(f"SELECT count(*) FROM mydata_doc WHERE direction = :d{' AND strftime(\"%Y-%m\", issue_date) = :m' if month else ''}",
-                        d=dirn, **p)
+        mm = " AND strftime('%Y-%m', issue_date) = :m" if month else ""
+        mdn = db.scalar(f"SELECT count(*) FROM mydata_doc WHERE direction = :d{mm}", d=dirn, **p)
         out.append(f"{dirn.upper()} ({'sales, delivery notes' if dirn == 'income' else 'purchases, expenses, intra-EU acquisitions'}): "
                    f"{books} documents in the books, {mdn} in myDATA, {matched} matched.")
         fs = [f for f in views.findings(area=areas) if not month or (f["ref_date"] and str(f["ref_date"])[:7] == month)]
@@ -251,6 +260,8 @@ def receivables(customer: str | None = None, overdue_only: bool = False, limit: 
 
 def payables(days: int = 14) -> str:
     """What is owed to suppliers (incl. VAT) and what falls due in the next `days` days, per supplier."""
+    if not 0 <= days <= 3650:
+        return "days must be between 0 and 3650."
     rows = views.payables()
     ao = settings.as_of
     due = db.q(f"""SELECT f.FINCODE, f.SUPINV, f.DUEDATE, t.NAME, {views.OPEN_SQL} AS open FROM FINDOC f JOIN TRDR t ON t.TRDR = f.TRDR
@@ -395,27 +406,36 @@ def schema() -> str:
 _ALLOWED = {sqlite3.SQLITE_SELECT, sqlite3.SQLITE_READ, sqlite3.SQLITE_FUNCTION, sqlite3.SQLITE_RECURSIVE}
 
 
+SQL_SECONDS = 5.0
+
+
 def run_sql(query: str, limit: int = 200) -> str:
     """A read-only SELECT on the database for what the other tools do not cover. Read `schema` first. One statement;
     anything that would write is refused by the database itself."""
     q = query.strip().rstrip(";")
-    if ";" in q:
-        return "One statement only."
+    limit = max(1, min(limit, 2000))
     raw = db.engine.raw_connection()
     try:
         conn = raw.driver_connection
+        stop = time.monotonic() + SQL_SECONDS
+        conn.set_progress_handler(lambda: time.monotonic() > stop, 10_000)
         conn.set_authorizer(lambda action, *_a: sqlite3.SQLITE_OK if action in _ALLOWED else sqlite3.SQLITE_DENY)
         try:
             cur = conn.execute(q)
             cols = [c[0] for c in cur.description or []]
-            rows = [dict(zip(cols, r)) for r in cur.fetchmany(limit + 1)]
+            rows = cur.fetchmany(limit + 1)
         except sqlite3.DatabaseError as e:
+            if "interrupted" in str(e):
+                return f"The query took too long (over {SQL_SECONDS:g} seconds) and was stopped. Narrow it or aggregate."
             return f"The database refused the query: {e}. Only SELECT is allowed; check names against `schema`."
         finally:
             conn.set_authorizer(None)
+            conn.set_progress_handler(None, 0)
     finally:
         raw.close()
-    return table(rows, [(c, c) for c in cols], limit)
+    # values as they are: the column may hold tonnes or percent, and two columns may share a name
+    return table([{str(i): str(v) if isinstance(v, float) else v for i, v in enumerate(r)} for r in rows],
+                 [(str(i), c) for i, c in enumerate(cols)], limit)
 
 
 TOOLS = [daily_brief, findings, sales, purchases, mydata_status, bank, receivables, payables, partner_card, document, vat_return,

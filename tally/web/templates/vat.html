@@ -1,13 +1,13 @@
 {% extends "base.html" %}
-{% from "partials/macros.html" import page_intro, finding_table %}
+{% from "partials/macros.html" import page_intro, finding_table with context %}
 {% block title %}{{ _('VAT & deadlines') }}{% endblock %}
 {% block content %}
 <div class="page-head"><div><h1>{{ _('VAT & deadlines') }}</h1><div class="sub">{{ _('Monthly VAT from the books next to what myDATA holds, and the deadlines of the coming weeks.') }}</div></div></div>
 {{ page_intro(_('The tax authority pre-fills and cross-checks the VAT return from myDATA. A difference between the books and myDATA is a question before it is a fine. <b>Try:</b> a month with a difference, then the findings of that month.')) }}
 <div class="panel" style="margin-bottom:20px">
   <div class="panel-head"><h2>{{ _('Deadlines') }}</h2></div>
-  <div class="table-wrap"><table class="cal">
-    <thead><tr><th>{{ _('Due') }}</th><th>{{ _('Obligation') }}</th><th>{{ _('What the data say') }}</th><th></th></tr></thead>
+  <div class="table-wrap" tabindex="0"><table class="cal">
+    <thead><tr><th>{{ _('Due') }}</th><th>{{ _('Obligation') }}</th><th>{{ _('What the data say') }}</th><th>{{ _('State') }}</th></tr></thead>
     <tbody>
     {% for o in cal %}
       <tr><td class="due">{{ o.due|dt }}</td><td class="wrap">{{ o.el if lang == 'el' else o.en }}</td><td class="wrap">{{ o.note_el if lang == 'el' else o.note_en }}</td>
@@ -18,7 +18,7 @@
 </div>
 <div class="panel" style="margin-bottom:20px">
   <div class="panel-head"><h2>{{ _('VAT per month: books against myDATA') }}</h2><span class="hint">{{ _('intra-EU acquisitions: reverse charge, declared on both sides') }}</span></div>
-  <div class="table-wrap"><table>
+  <div class="table-wrap" tabindex="0"><table>
     <thead><tr><th>{{ _('Month') }}</th><th class="num">{{ _('Output VAT') }}<span class="sub">{{ _('books') }}</span></th><th class="num">{{ _('Input VAT') }}<span class="sub">{{ _('books') }}</span></th><th class="num">{{ _('Payable') }}<span class="sub">{{ _('books') }}</span></th><th class="num">{{ _('Payable') }}<span class="sub">myDATA</span></th><th class="num">{{ _('Difference') }}</th><th class="num">{{ _('Reverse charge') }}<span class="sub">{{ _('books') }} / myDATA</span></th></tr></thead>
     <tbody>
     {% for r in rows|reverse %}

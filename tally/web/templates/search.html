@@ -2,11 +2,11 @@
 {% block title %}{{ _('Search') }}{% endblock %}
 {% block content %}
 <div class="page-head"><div><h1>{{ _('Search') }}</h1></div>
-<form class="filters" method="get"><input type="text" name="q" value="{{ q }}" placeholder="{{ _('Name, number, tax number, MARK') }}"><button class="btn" type="submit">{{ _('Search') }}</button></form></div>
+<form class="filters" method="get"><input type="text" name="q" value="{{ q }}" aria-label="{{ _('Name, number, tax number, MARK') }}" placeholder="{{ _('Name, number, tax number, MARK') }}"><button class="btn" type="submit">{{ _('Search') }}</button></form></div>
 <div class="two-col" style="align-items:start">
 <div class="panel"><div class="panel-head"><h2>{{ _('Customers and suppliers') }}</h2></div>
-{% if traders %}<div class="table-wrap"><table><tbody>{% for t in traders %}<tr><td><a href="{{ prefix }}/partner/{{ t.TRDR }}">{{ t.NAME }}</a><span class="sub">{{ t.CODE }} · {{ t.AFM }} · {{ t.CITY }}</span></td><td>{{ _('Customer') if t.SODTYPE == 13 else _('Supplier') }}</td></tr>{% endfor %}</tbody></table></div>{% else %}<div class="empty">{{ _('Nothing found here.') }}</div>{% endif %}</div>
+{% if traders %}<div class="table-wrap" tabindex="0"><table><tbody>{% for t in traders %}<tr><td><a href="{{ prefix }}/partner/{{ t.TRDR }}">{{ t.NAME }}</a><span class="sub">{{ t.CODE }} · {{ t.AFM }} · {{ t.CITY }}</span></td><td>{{ _('Customer') if t.SODTYPE == 13 else _('Supplier') }}</td></tr>{% endfor %}</tbody></table></div>{% else %}<div class="empty">{{ _('Nothing found here.') }}</div>{% endif %}</div>
 <div class="panel"><div class="panel-head"><h2>{{ _('Documents') }}</h2></div>
-{% if docs %}<div class="table-wrap"><table><tbody>{% for d in docs %}<tr><td><a href="{{ prefix }}/doc/{{ d.FINDOC }}">{{ d.FINCODE }}</a><span class="sub">{{ d.trader }}</span></td><td>{{ d.TRNDATE|dt }}</td><td class="num">{{ d.SUMAMNT|money }}</td></tr>{% endfor %}</tbody></table></div>{% else %}<div class="empty">{{ _('Nothing found here.') }}</div>{% endif %}</div>
+{% if docs %}<div class="table-wrap" tabindex="0"><table><tbody>{% for d in docs %}<tr><td><a href="{{ prefix }}/doc/{{ d.FINDOC }}">{{ d.FINCODE }}</a><span class="sub">{{ d.trader }}</span></td><td>{{ d.TRNDATE|dt }}</td><td class="num">{{ d.SUMAMNT|money }}</td></tr>{% endfor %}</tbody></table></div>{% else %}<div class="empty">{{ _('Nothing found here.') }}</div>{% endif %}</div>
 </div>
 {% endblock %}

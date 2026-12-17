@@ -1,16 +1,16 @@
 {% extends "base.html" %}
-{% from "partials/macros.html" import page_intro, finding_table, verified_badge %}
+{% from "partials/macros.html" import page_intro, finding_table, verified_badge with context %}
 {% block title %}{{ _('Findings') }}{% endblock %}
 {% block content %}
 <div class="page-head">
   <div><h1>{{ _('Findings') }}</h1><div class="sub">{{ rows|length }} {{ _('shown') }}{% if area %} · {{ loc(AREAS[area], '') }}{% endif %}{% if rule %} · {{ rule }} {{ rule_title(rule) }}{% endif %}{% if month %} · {{ month|month }}{% endif %}</div></div>
-  <div class="actions">{{ verified_badge(verified) }}<a class="btn" href="{{ prefix }}/api/v1/findings.csv?lang={{ lang }}">{{ _('Download for Excel') }}</a></div>
+  <div class="actions">{{ verified_badge(verified) }}<a class="btn" href="{{ prefix }}/api/v1/findings.csv?lang={{ lang }}{% if area %}&amp;area={{ area }}{% endif %}{% if rule %}&amp;rule={{ rule }}{% endif %}{% if month %}&amp;month={{ month|urlencode }}{% endif %}">{{ _('Download for Excel') }}</a></div>
 </div>
 {{ page_intro(_('Each finding is a difference between two records (the books and myDATA, the books and the bank) or a rule the data break, with the money at stake and what to do. <b>Try:</b> pick a rule on the left.')) }}
-<div style="display:grid; grid-template-columns: minmax(260px, 30%) 1fr; gap:20px; align-items:start">
+<div class="rules-and-findings">
   <div class="panel">
     <div class="panel-head"><h2>{{ _('Rules') }}</h2>{% if area or rule or month %}<a href="{{ prefix }}/findings">{{ _('All') }}</a>{% endif %}</div>
-    <div class="table-wrap"><table><tbody>
+    <div class="table-wrap" tabindex="0"><table><tbody>
     {% set ns = namespace(area='') %}
     {% for s in summary %}
       {% if s.area != ns.area %}{% set ns.area = s.area %}<tr class="group-row"><td colspan="3"><a href="{{ prefix }}/findings?area={{ s.area }}">{{ loc(AREAS[s.area], '') }}</a></td></tr>{% endif %}

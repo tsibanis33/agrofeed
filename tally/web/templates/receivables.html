@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "partials/macros.html" import page_intro %}
+{% from "partials/macros.html" import page_intro with context %}
 {% block title %}{{ _('Receivables') }}{% endblock %}
 {% block content %}
 <div class="page-head">
@@ -20,7 +20,7 @@
     <a href="{{ prefix }}/receivables?tab=suppliers" {% if tab == 'suppliers' %}aria-current="page"{% endif %}>{{ _('Suppliers') }} · {{ pay|length }}</a>
   </nav></div>
   {% if tab == 'customers' %}
-  <div class="table-wrap"><table>
+  <div class="table-wrap" tabindex="0"><table>
     <thead><tr><th>{{ _('Customer') }}</th><th class="num">{{ _('Owes') }}</th><th class="num">{{ _('Not due') }}</th><th class="num">1–30</th><th class="num">31–60</th><th class="num">&gt; 60</th><th class="num">{{ _('Cheques held') }}</th><th class="num">{{ _('Credit limit') }}</th><th>{{ _('Terms') }}</th></tr></thead>
     <tbody>
     {% for r in rec %}
@@ -36,7 +36,7 @@
     </tbody>
   </table></div>
   {% else %}
-  <div class="table-wrap"><table>
+  <div class="table-wrap" tabindex="0"><table>
     <thead><tr><th>{{ _('Supplier') }}</th><th class="num">{{ _('Owed') }}</th><th class="num">{{ _('Overdue') }}</th><th class="num">{{ _('Next 7 days') }}</th><th class="num">{{ _('Next 14 days') }}</th><th class="num">15–30</th><th class="num">{{ _('Later') }}</th><th>{{ _('Next due') }}</th></tr></thead>
     <tbody>
     {% for r in pay %}

@@ -394,4 +394,6 @@ T = {
     'Every difference has a rule code, the document behind it and what to do about it.': 'Κάθε διαφορά έχει κωδικό κανόνα, το παραστατικό πίσω της και τι πρέπει να γίνει.',
     'Read-only: the ERP and the banks are read, never written to.': 'Μόνο ανάγνωση: το ERP και οι τράπεζες διαβάζονται, δεν γράφεται τίποτα σε αυτά.',
     'It is tested on data with planted mistakes: a check either finds its planted mistake or the test fails.': 'Ελέγχεται σε δεδομένα με φυτεμένα λάθη: ένας έλεγχος είτε βρίσκει το λάθος του είτε το τεστ αποτυγχάνει.',
+    "State": "Κατάσταση",
+    "This address has a wrong value.": "Η διεύθυνση περιέχει λάθος τιμή.",
 }

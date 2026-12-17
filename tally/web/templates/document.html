@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "partials/macros.html" import finding_table %}
+{% from "partials/macros.html" import finding_table with context %}
 {% block title %}{{ d.FINCODE }}{% endblock %}
 {% block content %}
 <div class="page-head">
@@ -59,7 +59,7 @@
 {% if d.lines %}
 <div class="panel" style="margin-top:20px">
   <div class="panel-head"><h2>{{ _('Lines') }}</h2></div>
-  <div class="table-wrap"><table>
+  <div class="table-wrap" tabindex="0"><table>
     <thead><tr><th>#</th><th>{{ _('Item') }}</th><th class="num">{{ _('Quantity') }}</th><th class="num">{{ _('Price') }}</th><th class="num">{{ _('Net') }}</th><th class="num">{{ _('VAT %') }}</th><th class="num">{{ _('VAT') }}</th></tr></thead>
     <tbody>{% for l in d.lines %}<tr><td>{{ l.LINENUM }}</td><td>{{ l.NAME if lang == 'el' else (l.NAME_EN or l.NAME) }}<span class="sub">{{ l.CODE }}</span></td><td class="num">{{ l.QTY1|num(2) }} {{ l.MTRUNIT }}</td><td class="num">{{ l.PRICE|num(4 if l.PRICE < 5 else 2) }}</td><td class="num">{{ l.LINEVAL|money }}</td><td class="num">{{ l.VATPRC|num(0) }}</td><td class="num">{{ l.VATAMNT|money }}</td></tr>{% endfor %}</tbody>
   </table></div>
@@ -70,7 +70,7 @@
   <div class="panel">
     <div class="panel-head"><h2>{{ _('Settlement') }}</h2></div>
     {% if d.settled_by or d.settles or d.notes %}
-    <div class="table-wrap"><table><tbody>
+    <div class="table-wrap" tabindex="0"><table><tbody>
       {% for s in d.settled_by %}<tr><td>{{ _('settled by') }}</td><td><a href="{{ prefix }}/doc/{{ s.FINDOC }}">{{ s.FINCODE }}</a></td><td>{{ s.TRNDATE|dt }}</td><td>{{ s.PAYMODE or '' }}</td><td class="num">{{ s.AMOUNT|money }}</td></tr>{% endfor %}
       {% for s in d.settles %}<tr><td>{{ _('settles') }}</td><td><a href="{{ prefix }}/doc/{{ s.FINDOC }}">{{ s.FINCODE }}</a></td><td>{{ s.TRNDATE|dt }}</td><td></td><td class="num">{{ s.AMOUNT|money }}</td></tr>{% endfor %}
       {% for n in d.notes %}<tr><td>{{ _('delivery note') }}</td><td><a href="{{ prefix }}/doc/{{ n.FINDOC }}">{{ n.FINCODE }}</a></td><td>{{ n.TRNDATE|dt }}</td><td>{{ n.MYDATA_MARK or '' }}</td><td class="num">{{ n.SUMAMNT|money }}</td></tr>{% endfor %}
@@ -80,7 +80,7 @@
   <div class="panel">
     <div class="panel-head"><h2>{{ _('At the bank') }}</h2></div>
     {% if d.bank %}
-    <div class="table-wrap"><table><tbody>
+    <div class="table-wrap" tabindex="0"><table><tbody>
       {% for b in d.bank %}<tr><td>{{ b.booked_on|dt }}</td><td>{{ b.account }}</td><td class="wrap">{{ b.description }}<span class="sub">{{ b.reference or '' }} · {{ _('matched by') }} {{ b.how }}</span></td><td class="num">{{ b.amount|money }}</td></tr>{% endfor %}
     </tbody></table></div>
     {% else %}<div class="empty">{% if d.kind in ('receipt', 'payment', 'ledger') and d.BANKACC %}<span class="t-error">{{ _('No bank line matched.') }}</span>{% else %}{{ _('Not a bank document.') }}{% endif %}</div>{% endif %}

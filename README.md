@@ -46,10 +46,10 @@ Docker: `docker build -t tally . && docker run -p 8005:8000 tally` (fresh data o
 
 | Area | Rules |
 |---|---|
-| Sales vs myDATA | S01–S09: no MARK, amount or VAT differs, cancelled in one side only, credit note without its invoice, delivery notes not invoiced, … |
+| Sales vs myDATA | S01–S10: no MARK, amount or VAT differs, cancelled in one side only, credit note without its invoice, delivery notes not invoiced, … |
 | Purchases vs myDATA | P01–P08: expense in myDATA but not in the books (VAT not deducted), amounts differ, duplicates, wrong supplier tax ID, … |
 | Bank | B01–B07: money in with no booking (with invoice suggestions), receipt booked but not at the bank, fee kept by the payer's bank, fees not booked, returned cheque, double payment, … |
-| Compliance | C01–C03: cash above the limit, credit limit exceeded, invalid tax ID. |
+| Compliance | C01–C03: cash at or above the limit, invalid tax ID, invalid EU VAT number. |
 | VAT | V01: the month's VAT in the books differs from myDATA. |
 
 ## Assistant (MCP)
@@ -74,3 +74,6 @@ enforced by the database authorizer). Every call is written to `tally-assistant.
 Every planted mistake is found on the default data set and on four other seeds; every page answers in both
 languages; every template string has its Greek; the API has no write routes; `run_sql` refuses writes; no real
 company name appears in the code or the rendered pages.
+
+The browser tests (`tests/test_ui.py`) are skipped unless Playwright is installed:
+`.venv/bin/pip install -e ".[ui]" && .venv/bin/playwright install chromium`.

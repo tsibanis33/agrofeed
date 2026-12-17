@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "partials/macros.html" import page_intro, rules_tags %}
+{% from "partials/macros.html" import page_intro, rules_tags with context %}
 {% set is_sales = kind == 'sales' %}
 {% block title %}{{ _('Sales') if is_sales else _('Purchases') }}{% endblock %}
 {% block content %}
@@ -18,7 +18,7 @@
 {% if summary %}
 <div class="panel" style="margin-bottom:20px">
   <div class="panel-head"><h2>{{ _('Against myDATA') }}</h2><a href="{{ prefix }}/findings?area={{ kind }}">{{ _('All findings') }} →</a></div>
-  <div class="table-wrap"><table>
+  <div class="table-wrap" tabindex="0"><table>
     <thead><tr><th>{{ _('Rule') }}</th><th>{{ _('What') }}</th><th class="num">{{ _('Cases') }}</th><th class="num">{{ _('Amount') }}</th><th class="num">{{ _('VAT at risk') }}</th></tr></thead>
     <tbody>
     {% for s in summary %}
@@ -38,17 +38,17 @@
     </nav>
     <form class="filters" method="get">
       {% if status %}<input type="hidden" name="status" value="{{ status }}">{% endif %}
-      <input type="text" name="q" value="{{ q or '' }}" placeholder="{{ _('Name, number, tax number, MARK') }}">
-      <select name="month" onchange="this.form.submit()"><option value="">{{ _('All months') }}</option>{% for m in months %}<option value="{{ m }}" {% if m == month %}selected{% endif %}>{{ m|month }}</option>{% endfor %}</select>
+      <input type="text" name="q" value="{{ q or '' }}" aria-label="{{ _('Name, number, tax number, MARK') }}" placeholder="{{ _('Name, number, tax number, MARK') }}">
+      <select name="month" aria-label="{{ _('Month') }}" onchange="this.form.submit()"><option value="">{{ _('All months') }}</option>{% for m in months %}<option value="{{ m }}" {% if m == month %}selected{% endif %}>{{ m|month }}</option>{% endfor %}</select>
       <button class="btn" type="submit">{{ _('Search') }}</button>
     </form>
   </div>
   {% if rows %}
-  <div class="table-wrap"><table>
+  <div class="table-wrap" tabindex="0"><table>
     <thead><tr><th>{{ _('Date') }}</th><th>{{ _('Document') }}</th><th>{{ _('Customer') if is_sales else _('Supplier') }}</th>{% if not is_sales %}<th>{{ _('Their number') }}</th>{% endif %}<th class="num">{{ _('Net') }}</th><th class="num">{{ _('VAT') }}</th><th class="num">{{ _('Total') }}</th><th>myDATA</th><th class="num">{{ _('Open') }}</th><th>{{ _('Findings') }}</th></tr></thead>
     <tbody>
     {% for r in rows %}
-      <tr {% if r.rules and 'high' in r.rules %}class="is-blocked"{% endif %}>
+      <tr {% if 'high' in severities(r.rules) %}class="is-blocked"{% endif %}>
         <td>{{ r.TRNDATE|dt }}</td>
         <td><a class="row-link" href="{{ prefix }}/doc/{{ r.FINDOC }}">{{ r.FINCODE }}</a>{% if r.ISCANCEL %} <span class="tag">{{ _('cancelled') }}</span>{% endif %}<span class="sub">{{ r.MYDATA_TYPE or '' }}</span></td>
         <td>{% if r.TRDR %}<a href="{{ prefix }}/partner/{{ r.TRDR }}">{{ r.trader }}</a><span class="sub">{{ r.afm }}</span>{% endif %}</td>

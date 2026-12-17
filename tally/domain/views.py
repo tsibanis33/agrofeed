@@ -2,6 +2,7 @@
 plain dicts out. Nothing here writes."""
 from __future__ import annotations
 
+import re
 from collections import defaultdict
 from datetime import date, timedelta
 
@@ -19,6 +20,24 @@ OPEN_SQL = """round(f.SUMAMNT - coalesce((SELECT sum(AMOUNT) FROM TRDTRNMATCH m 
 
 def as_of() -> date:
     return settings.as_of
+
+
+def _like(q: str) -> str:
+    """The search box as a LIKE pattern: capitals without accents, and % and _ taken literally."""
+    return "%" + re.sub(r"([\\%_])", r"\\\1", db.fold(q.strip())) + "%"
+
+
+def _any_like(*cols: str) -> str:
+    return "(" + " OR ".join(f"fold({c}) LIKE :q ESCAPE '\\'" for c in cols) + ")"
+
+
+def parse_amount(q: str) -> float | None:
+    """An amount as people type it, Greek or English: 1.840,00, 1,840.00, 1840. None when it is not a number."""
+    s = re.sub(r"[\s€]", "", q)
+    if not re.fullmatch(r"-?\d[\d.,]*", s):
+        return None
+    m = re.fullmatch(r"(-?[\d.,]*?)(?:[.,](\d{1,2}))?", s)
+    return float(re.sub(r"[.,]", "", m.group(1)) + "." + (m.group(2) or "0"))
 
 
 # ---- findings ----------------------------------------------------------------------------------------------------------
@@ -91,7 +110,8 @@ def kpis() -> dict:
     pay = payables()
     k["payables"] = round(sum(r["balance"] for r in pay), 2)
     k["due_14"] = round(sum(r["due_14"] for r in pay), 2)
-    k["cheques_portfolio"] = db.scalar("""SELECT round(sum(SUMAMNT), 2) FROM FINDOC WHERE CHEQUENO IS NOT NULL AND CHEQUEDUE > :d""",
+    k["cheques_portfolio"] = db.scalar("""SELECT round(sum(SUMAMNT), 2) FROM FINDOC
+                                          WHERE CHEQUENO IS NOT NULL AND ISCANCEL = 0 AND CHEQUEDUE > :d""",
                                        d=ao.isoformat()) or 0
     k["cash"] = round(sum(a["balance"] for a in bank_accounts()), 2)
     k["last_run"] = db.one("SELECT * FROM run_log ORDER BY id DESC LIMIT 1")
@@ -105,8 +125,8 @@ def documents(kind: str, q: str | None = None, status: str | None = None, month:
     where = [f"f.SOSOURCE IN ({','.join(map(str, src))})"]
     p: dict = {}
     if q:
-        where.append("(f.FINCODE LIKE :q OR t.NAME LIKE :q OR f.SUPINV LIKE :q OR f.MYDATA_MARK LIKE :q OR t.AFM LIKE :q)")
-        p["q"] = f"%{q}%"
+        where.append(_any_like("f.FINCODE", "t.NAME", "f.SUPINV", "f.MYDATA_MARK", "t.AFM"))
+        p["q"] = _like(q)
     if month:
         where.append("strftime('%Y-%m', f.TRNDATE) = :m")
         p["m"] = month
@@ -187,7 +207,7 @@ def receivables() -> list[dict]:
             a["b30" if late <= 30 else "b60" if late <= 60 else "b90"] += r["open"]
             a["oldest_due"] = min(a["oldest_due"] or d_(r["DUEDATE"]), d_(r["DUEDATE"]))
     cheques = {r["TRDR"]: r["s"] for r in db.q("""SELECT TRDR, round(sum(SUMAMNT), 2) AS s FROM FINDOC
-                                                   WHERE CHEQUENO IS NOT NULL AND CHEQUEDUE > :d GROUP BY TRDR""", d=ao.isoformat())}
+                                                   WHERE CHEQUENO IS NOT NULL AND ISCANCEL = 0 AND CHEQUEDUE > :d GROUP BY TRDR""", d=ao.isoformat())}
     out = []
     for a in agg.values():
         for k in ("balance", "current", "overdue", "b30", "b60", "b90"):
@@ -262,11 +282,14 @@ def partner(trdr: int) -> dict | None:
 
 def find_traders(q: str, limit: int = 12) -> list[dict]:
     from rapidfuzz import fuzz, process
+    q = db.fold(q).strip()
+    if not q:
+        return []
     rows = db.q("SELECT TRDR, CODE, NAME, AFM, SODTYPE, CITY FROM TRDR")
-    exact = [r for r in rows if q.strip() and (q.strip() == r["AFM"] or q.strip().upper() == r["CODE"])]
+    exact = [r for r in rows if q in (db.fold(r["AFM"]), r["CODE"])]
     if exact:
         return exact
-    scored = process.extract(q, {r["TRDR"]: r["NAME"] for r in rows}, scorer=fuzz.WRatio, limit=limit)
+    scored = process.extract(q, {r["TRDR"]: db.fold(r["NAME"]) for r in rows}, scorer=fuzz.WRatio, limit=limit)
     by = {r["TRDR"]: r for r in rows}
     return [dict(by[k], score=round(s)) for _n, s, k in scored if s >= 60]
 
@@ -293,10 +316,15 @@ def bank_lines(account: int | None = None, status: str | None = None, q: str | N
         where.append("strftime('%Y-%m', t.booked_on) = :m")
         p["m"] = month
     if q:
-        where.append("(t.description LIKE :q OR t.reference LIKE :q OR t.counterparty LIKE :q OR CAST(t.amount AS TEXT) LIKE :q)")
-        p["q"] = f"%{q}%"
+        cond = _any_like("t.description", "t.reference", "t.counterparty")
+        p["q"] = _like(q)
+        if (amount := parse_amount(q)) is not None:
+            cond = f"({cond} OR abs(abs(t.amount) - :amount) < 0.005)"
+            p["amount"] = abs(amount)
+        where.append(cond)
     if status == "issues":
-        where.append("EXISTS (SELECT 1 FROM finding f WHERE f.bank_txn_id = t.id) OR (b.findoc IS NOT NULL AND EXISTS (SELECT 1 FROM finding f2 WHERE f2.findoc = b.findoc AND f2.area = 'bank'))")
+        where.append("(EXISTS (SELECT 1 FROM finding f WHERE f.bank_txn_id = t.id) OR "
+                     "(b.findoc IS NOT NULL AND EXISTS (SELECT 1 FROM finding f2 WHERE f2.findoc = b.findoc AND f2.area = 'bank')))")
     elif status == "matched":
         where.append("b.bank_txn_id IS NOT NULL")
     rows = db.q(f"""SELECT t.*, a.name AS account, b.how, b.diff, b.findoc, d.FINCODE AS fincode, d.TRDR AS trdr, tr.NAME AS trader,
@@ -364,7 +392,7 @@ def obligations() -> list[dict]:
     unclassified = db.scalar("SELECT count(*) FROM finding WHERE rule IN ('S06','P04')")
     out.append(dict(due=_last_working(ao.year, ao.month), el="Χαρακτηρισμοί εσόδων και εξόδων στο myDATA", en="Income and expense classifications in myDATA",
                     state="issue" if unclassified else "ok", note_el=f"{unclassified} παραστατικά χωρίς χαρακτηρισμό", note_en=f"{unclassified} documents not classified",
-                    link="/findings?area=purchases"))
+                    link="/findings"))  # S06 and P04: two areas
     out.append(dict(due=_last_working(ao.year, ao.month), el=f"ΑΠΔ e-ΕΦΚΑ και ΦΜΥ μισθοδοσίας {pm}", en=f"Social security and payroll tax returns {pm}",
                     state="calendar", note_el="Από το ημερολόγιο· η μισθοδοσία δεν είναι σε αυτό το demo", note_en="From the calendar; payroll is not in this demo",
                     link=None))

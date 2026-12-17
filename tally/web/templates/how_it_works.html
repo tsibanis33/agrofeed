@@ -18,7 +18,7 @@
   </div>
   <div class="panel">
     <div class="panel-head"><h2>{{ _('Stack') }}</h2></div>
-    <div class="table-wrap"><table>
+    <div class="table-wrap" tabindex="0"><table>
       <thead><tr><th>{{ _('Layer') }}</th><th>{{ _('Technology') }}</th></tr></thead>
       <tbody>
         <tr><td>{{ _('Language') }}</td><td>Python 3.11+</td></tr>
@@ -35,7 +35,7 @@
 
 <div class="panel" style="margin-top:20px">
   <div class="panel-head"><h2>{{ _('Data model') }}</h2><span class="hint">{{ _('live row counts') }}</span></div>
-  <div class="table-wrap"><table>
+  <div class="table-wrap" tabindex="0"><table>
     <thead><tr><th>{{ _('Table') }}</th><th>{{ _('Role') }}</th><th class="num">{{ _('Rows') }}</th><th>{{ _('What it holds') }}</th></tr></thead>
     <tbody>
     {% set what = {'COMPANY': _('the company'), 'TRDR': _('customers and suppliers, with tax number, terms, credit limit, IBAN'), 'MTRL': _('items: feeds, raw materials, services'), 'FINDOC': _('every document: sales, delivery notes, purchases, receipts, payments, ledger entries'), 'MTRLINES': _('document lines'), 'TRDTRNMATCH': _('which receipt or payment settled which invoice'), 'mydata_doc': _('what myDATA holds: income and expense documents with their MARK'), 'bank_account': _('bank accounts'), 'bank_txn': _('statement lines'), 'mydata_match': _('document ↔ myDATA record'), 'bank_match': _('bank line ↔ document'), 'finding': _('every difference, with rule, money and action'), 'run_log': _('each reconciliation run')} %}
@@ -58,7 +58,7 @@
   </div>
   <div class="panel">
     <div class="panel-head"><h2>{{ _('API') }}</h2><a href="{{ prefix }}/api/docs">/api/docs →</a></div>
-    <div class="table-wrap"><table><tbody>
+    <div class="table-wrap" tabindex="0"><table><tbody>
       {% for p, w in [('/api/v1/summary', _('headline figures and findings per area')), ('/api/v1/findings', _('findings, filtered by area or rule')), ('/api/v1/findings.csv', _('findings for Excel')), ('/api/v1/documents', _('sales or purchases with myDATA status')), ('/api/v1/documents/{id}', _('one document in full')), ('/api/v1/bank/lines', _('statement lines and their match')), ('/api/v1/vat', _('VAT per month, books against myDATA')), ('/api/v1/receivables', _('ageing per customer')), ('/mcp/', _('the assistant server (MCP)'))] %}
       <tr><td><span class="method">{{ 'POST' if p == '/mcp/' else 'GET' }}</span></td><td><code>{{ p }}</code></td><td class="wrap">{{ w }}</td></tr>
       {% endfor %}
@@ -69,7 +69,7 @@
 <div class="two-col" style="margin-top:20px; align-items:start">
   <div class="panel">
     <div class="panel-head"><h2>{{ _('Quality and audit') }}</h2></div>
-    <div class="table-wrap"><table><tbody>{% for t in tests %}<tr><td><code>{{ t.name }}</code></td><td class="num">{{ t.n }}</td><td class="wrap">{{ t.doc }}</td></tr>{% endfor %}</tbody></table></div>
+    {% if tests %}<div class="table-wrap" tabindex="0"><table><tbody>{% for t in tests %}<tr><td><code>{{ t.name }}</code></td><td class="num">{{ t.n }}</td><td class="wrap">{{ t.doc }}</td></tr>{% endfor %}</tbody></table></div>{% endif %}
     <div class="panel-body basis"><p>{{ _('The demo data carry mistakes planted on purpose on one side only; the tests require every one to be found on several data sets. Every finding points to its document, MARK or bank line.') }}</p></div>
   </div>
   <div class="panel">

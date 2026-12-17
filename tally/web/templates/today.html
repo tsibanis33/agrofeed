@@ -1,11 +1,11 @@
 {% extends "base.html" %}
-{% from "partials/macros.html" import page_intro, verified_badge, sev %}
+{% from "partials/macros.html" import page_intro, verified_badge, sev with context %}
 {% block title %}{{ _('Today') }}{% endblock %}
 {% block content %}
 <div class="page-head">
   <div>
     <h1>{{ _('Today') }}, {{ as_of|dt }}</h1>
-    <div class="sub"><b>{{ company }}</b> · {{ _("Books, myDATA and the bank statements, reconciled.") }} {% if k.last_run %}{{ _('Last run') }}: {{ k.last_run.finished.replace('T', ' ') }}.{% endif %}</div>
+    <div class="sub"><b>{{ company }}</b> · {{ _("Books, myDATA and the bank statements, reconciled.") }} {% if k.last_run %}{{ _('Last run') }}: {{ k.last_run.finished|dt }} {{ k.last_run.finished[11:16] }}.{% endif %}</div>
   </div>
   <div class="actions">
     {{ verified_badge(verified) }}
@@ -36,7 +36,7 @@
 <div class="two-col" style="align-items:start">
   <div class="panel">
     <div class="panel-head"><h2>{{ _('Needs a person first') }}</h2><a href="{{ prefix }}/findings">{{ _('All findings') }} →</a></div>
-    <div class="table-wrap"><table>
+    <div class="table-wrap" tabindex="0"><table>
       <tbody>
       {% for f in top %}
         <tr><td><span class="tag {{ f.severity }}">{{ f.rule }}</span></td>
@@ -49,7 +49,7 @@
   <div>
     <div class="panel">
       <div class="panel-head"><h2>{{ _('Deadlines') }}</h2><a href="{{ prefix }}/vat">{{ _('VAT & deadlines') }} →</a></div>
-      <div class="table-wrap"><table class="cal"><tbody>
+      <div class="table-wrap" tabindex="0"><table class="cal"><tbody>
       {% for o in cal %}
         <tr><td class="due">{{ o.due|dt }}</td><td class="wrap">{% if o.link %}<a href="{{ prefix }}{{ o.link }}">{{ o.el if lang == 'el' else o.en }}</a>{% else %}{{ o.el if lang == 'el' else o.en }}{% endif %}<span class="sub">{{ o.note_el if lang == 'el' else o.note_en }}</span></td>
             <td>{% if o.state == 'issue' %}<span class="sev high">{{ _('to fix') }}</span>{% elif o.state == 'ok' %}<span class="sev ok">{{ _('ready') }}</span>{% else %}<span class="muted">{{ _('calendar') }}</span>{% endif %}</td></tr>
@@ -58,7 +58,7 @@
     </div>
     <div class="panel">
       <div class="panel-head"><h2>{{ _('Bank accounts') }}</h2><a href="{{ prefix }}/bank">{{ _('Bank') }} →</a></div>
-      <div class="table-wrap"><table><tbody>
+      <div class="table-wrap" tabindex="0"><table><tbody>
       {% for a in accounts %}
         <tr><td><a href="{{ prefix }}/bank?account={{ a.id }}">{{ a.name }}</a><span class="sub">{{ a.iban }}</span></td><td class="num">{{ a.balance|money }}</td>
             <td>{% if a.issues %}<span class="sev high">{{ a.issues }}</span>{% else %}<span class="sev ok">0</span>{% endif %}</td></tr>

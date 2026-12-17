@@ -22,8 +22,8 @@
       {% endfor %}
     </nav>
     <div class="topbar-right lang">
-      <a href="?lang=el" {% if lang == 'el' %}aria-current="true"{% endif %}>ΕΛ</a>
-      <a href="?lang=en" {% if lang == 'en' %}aria-current="true"{% endif %}>EN</a>
+      <a href="{{ qs(request, lang='el') }}" lang="el" aria-label="Ελληνικά" {% if lang == 'el' %}aria-current="true"{% endif %}>ΕΛ</a>
+      <a href="{{ qs(request, lang='en') }}" lang="en" aria-label="English" {% if lang == 'en' %}aria-current="true"{% endif %}>EN</a>
     </div>
   </div>
 </header>
@@ -35,5 +35,6 @@
   <a href="{{ prefix }}/how-it-works">{{ _('How it works') }}</a> · <a href="{{ prefix }}/assumptions">{{ _('Assumptions') }}</a> · <a href="{{ prefix }}/made-to-fit">{{ _('Made to fit') }}</a> · <a href="{{ prefix }}/api/docs">API</a> · <a href="{{ prefix }}/search">{{ _('Search') }}</a>
   <span class="muted">· {{ _('Synthetic data, no real company named.') }} {{ _('Data date') }} {{ as_of|dt }}</span>
 </footer>
+<script>document.querySelector('.nav [aria-current]')?.scrollIntoView({inline: 'center', block: 'nearest'});</script>
 </body>
 </html>

@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "partials/macros.html" import page_intro, finding_table, rules_tags %}
+{% from "partials/macros.html" import page_intro, finding_table, rules_tags with context %}
 {% block title %}{{ _('Bank') }}{% endblock %}
 {% block content %}
 <div class="page-head">
@@ -23,14 +23,14 @@
     </nav>
     <form class="filters" method="get">
       {% if status %}<input type="hidden" name="status" value="{{ status }}">{% endif %}
-      <select name="account" onchange="this.form.submit()"><option value="">{{ _('All accounts') }}</option>{% for a in accounts %}<option value="{{ a.id }}" {% if a.id == account %}selected{% endif %}>{{ a.name }}</option>{% endfor %}</select>
-      <select name="month" onchange="this.form.submit()"><option value="">{{ _('All months') }}</option>{% for m in months %}<option value="{{ m }}" {% if m == month %}selected{% endif %}>{{ m|month }}</option>{% endfor %}</select>
-      <input type="text" name="q" value="{{ q or '' }}" placeholder="{{ _('Description, reference, amount') }}">
+      <select name="account" aria-label="{{ _('Account') }}" onchange="this.form.submit()"><option value="">{{ _('All accounts') }}</option>{% for a in accounts %}<option value="{{ a.id }}" {% if a.id == account %}selected{% endif %}>{{ a.name }}</option>{% endfor %}</select>
+      <select name="month" aria-label="{{ _('Month') }}" onchange="this.form.submit()"><option value="">{{ _('All months') }}</option>{% for m in months %}<option value="{{ m }}" {% if m == month %}selected{% endif %}>{{ m|month }}</option>{% endfor %}</select>
+      <input type="text" name="q" value="{{ q or '' }}" aria-label="{{ _('Description, reference, amount') }}" placeholder="{{ _('Description, reference, amount') }}">
       <button class="btn" type="submit">{{ _('Search') }}</button>
     </form>
   </div>
   {% if rows %}
-  <div class="table-wrap"><table>
+  <div class="table-wrap" tabindex="0"><table>
     <thead><tr><th>{{ _('Date') }}</th><th>{{ _('Account') }}</th><th>{{ _('Description') }}</th><th class="num">{{ _('Amount') }}</th><th>{{ _('Matched to') }}</th><th>{{ _('How') }}</th><th>{{ _('Findings') }}</th></tr></thead>
     <tbody>
     {% for r in rows %}

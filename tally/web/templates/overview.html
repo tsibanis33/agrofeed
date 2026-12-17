@@ -20,7 +20,7 @@
 <div class="two-col" style="align-items:start">
   <div class="panel">
     <div class="panel-head"><h2>{{ _('What was found') }}</h2><span class="hint">{{ _('EUR, per area') }}</span></div>
-    <div class="table-wrap"><table>
+    <div class="table-wrap" tabindex="0"><table>
       <thead><tr><th>{{ _('Area') }}</th><th class="num">{{ _('Cases') }}</th><th class="num">{{ _('Amount') }}</th><th class="num">{{ _('VAT at risk') }}</th></tr></thead>
       <tbody>{% for c in ov.cats %}<tr><td class="wrap"><a href="{{ prefix }}/findings?area={{ c.area }}">{{ c.el if lang == 'el' else c.en }}</a></td><td class="num">{{ c.n }}</td><td class="num">{{ c.eur|money(0) }}</td><td class="num">{{ c.vat|money(0) if c.vat else '—' }}</td></tr>{% endfor %}</tbody>
     </table></div>
@@ -31,7 +31,7 @@
   </div>
   <div class="panel">
     <div class="panel-head"><h2>{{ _('Time by hand and with Tally') }}</h2><span class="hint">{{ _('per month at this volume') }}</span></div>
-    <div class="table-wrap"><table class="time-table">
+    <div class="table-wrap" tabindex="0"><table class="time-table">
       <thead><tr><th>{{ _('Task') }}</th><th class="num">{{ _('Per month') }}</th><th class="num">{{ _('By hand') }}<span class="sub">{{ _('min each') }}</span></th><th class="num">Tally<span class="sub">{{ _('min each') }}</span></th><th class="num">{{ _('By hand') }}<span class="sub">{{ _('h / month') }}</span></th><th class="num">Tally<span class="sub">{{ _('h / month') }}</span></th></tr></thead>
       <tbody>
       {% set labels = {'bank': _('Tick bank lines against receipts and payments'), 'mydata': _('Compare documents with the myDATA lists'), 'vat': _('Prepare and cross-check the monthly VAT return'), 'chase': _('Chase one difference (same either way)')} %}

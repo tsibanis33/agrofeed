@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "partials/macros.html" import finding_table, rules_tags %}
+{% from "partials/macros.html" import finding_table, rules_tags with context %}
 {% block title %}{{ t.NAME }}{% endblock %}
 {% block content %}
 <div class="page-head">
@@ -22,7 +22,7 @@
 {% if t.findings %}<div class="panel" style="margin-bottom:20px"><div class="panel-head"><h2>{{ _('Findings') }}</h2></div>{{ finding_table(t.findings) }}</div>{% endif %}
 <div class="panel">
   <div class="panel-head"><h2>{{ _('Documents') }}</h2><span class="hint">{{ t.docs|length }}</span></div>
-  <div class="table-wrap"><table>
+  <div class="table-wrap" tabindex="0"><table>
     <thead><tr><th>{{ _('Date') }}</th><th>{{ _('Document') }}</th><th>{{ _('Kind') }}</th><th class="num">{{ _('Total') }}</th><th>{{ _('Due') }}</th><th class="num">{{ _('Open') }}</th><th>MARK</th><th>{{ _('Findings') }}</th></tr></thead>
     <tbody>
     {% for d in t.docs[:200] %}
