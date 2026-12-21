@@ -214,3 +214,39 @@ def receivables() -> list[dict]:
 @router.get("/payables", summary="What falls due per supplier")
 def payables() -> list[dict]:
     return views.payables()
+
+
+def _download(text: str, name: str) -> StreamingResponse:
+    return StreamingResponse(iter(["\ufeff" + text]), media_type="text/csv; charset=utf-8",
+                             headers={"Content-Disposition": f"attachment; filename={name}"})
+
+
+@router.get("/entries.csv", summary="The entries proposed for the ERP, approved ones unless all=true")
+def entries_csv(lang: Literal["el", "en"] = "el", all: bool = False):
+    from ..domain import work
+    return _download(work.entries_csv(lang, only_approved=not all), "entries.csv")
+
+
+@router.get("/month/{month}.csv", summary="The month file: VAT, what makes the difference with myDATA, every finding and its decision")
+def month_csv(month: Annotated[str, Path(pattern=r"^20\d\d-(0[1-9]|1[0-2])$")], lang: Literal["el", "en"] = "el"):
+    from ..domain import work
+    m = work.month_file(month)
+    v = m["vat"]
+    num = lambda x: "" if x is None else f"{x:.2f}".replace(".", "," if lang == "el" else ".")  # noqa: E731
+    buf = io.StringIO()
+    w = csv.writer(buf, delimiter=";" if lang == "el" else ",")
+    w.writerow(["month", "return_due", "ready", "output_vat_books", "input_vat_books", "payable_books", "output_vat_mydata", "input_vat_mydata",
+                "payable_mydata", "difference"])
+    w.writerow([month, m["deadline"], "yes" if m["ready"] else "no", num(v["out_books"]), num(v["in_books"]), num(v["payable_books"]),
+                num(v["out_md"]), num(v["in_md"]), num(v["payable_md"]), num(v["diff"])])
+    w.writerow([])
+    w.writerow(["document", "trader", "side", "vat_books", "vat_mydata", "effect_on_payable", "who_acts", "rules"])
+    for r in m["rows"] + m["rc_rows"]:
+        w.writerow([csv_text(r["code"]), csv_text(r["trader"]), {"out": "output", "in": "input", "rc": "reverse charge"}[r["side"]], num(r["books"]),
+                    num(r["mydata"]), num(r["effect"]), r["owner"], " ".join(r["rules"])])
+    w.writerow([])
+    w.writerow(["rule", "severity", "date", "trader", "document", "amount", "vat_at_risk", "status", "assigned_to", "note", "decided", "message"])
+    for f in m["findings"]:
+        w.writerow([f["rule"], f["severity"], f["ref_date"], csv_text(f["trader"]), csv_text(f["fincode"]), num(f["amount"]), num(f["vat_at_risk"]),
+                    f["status"], csv_text(f["assignee"]), csv_text(f["note"]), f["updated"] or "", csv_text(f[f"msg_{lang}"])])
+    return _download(buf.getvalue(), f"month-{month}.csv")

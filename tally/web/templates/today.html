@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "partials/macros.html" import info, finding_rows, deadlines with context %}
+{% from "partials/macros.html" import info, term, figure, finding_rows, deadlines with context %}
 {% block title %}{{ _('Today') }}{% endblock %}
 {% block content %}
 <div class="page-head">
@@ -11,18 +11,19 @@
 </div>
 
 <div class="figures">
-  <div class="figure"><div class="v">{{ k.cash|kmoney }}</div><div class="k">{{ _('At the bank') }}</div></div>
-  <div class="figure"><div class="v">{{ k.receivables|kmoney }}</div><div class="k">{{ _('Receivables') }}</div></div>
-  <div class="figure"><div class="v t-error">{{ k.overdue|kmoney }}</div><div class="k">{{ _('Overdue') }}</div></div>
-  <div class="figure"><div class="v">{{ k.due_14|kmoney }}</div><div class="k">{{ _('To pay in 14 days') }}</div></div>
-  <div class="figure"><div class="v">{{ k.vat_at_risk|kmoney }}</div><div class="k">{{ _('VAT at risk') }}</div></div>
+  {% set ns = namespace(rows=[]) %}{% for a in accounts %}{% set ns.rows = ns.rows + [(a.name, a.balance)] %}{% endfor %}
+  {{ figure(k.cash|kmoney, _('At the bank'), 'cash', tape(ns.rows, k.cash)) }}
+  {{ figure(k.receivables|kmoney, _('Receivables'), 'receivables', tape([(_('Not due'), k.receivables_current), (_('1–30 days late'), k.receivables_b30), (_('31–60 days late'), k.receivables_b60), (_('Over 60 days late'), k.overdue_90)], k.receivables)) }}
+  {{ figure(k.overdue|kmoney, _('Overdue'), 'overdue', tape([(_('1–30 days late'), k.receivables_b30), (_('31–60 days late'), k.receivables_b60), (_('Over 60 days late'), k.overdue_90)], k.overdue), cls='t-error') }}
+  {{ figure(k.due_14|kmoney, _('To pay in 14 days'), 'due_14', tape([(_('Overdue'), k.payables_overdue), (_('Next 14 days'), k.due_14 - k.payables_overdue)], k.due_14)) }}
+  {{ figure(k.vat_at_risk|kmoney, _('VAT at risk'), 'vat_at_risk', tape([(_('Sales'), k.vat_at_risk_sales), (_('Purchases'), k.vat_at_risk_purchases)], k.vat_at_risk)) }}
 </div>
 
 <div class="panel">
   <div class="panel-head">
     <nav class="tabs" aria-label="{{ _('Findings') }}">
-      <a href="{{ prefix }}/findings" aria-current="true">{{ _('Findings') }} <span class="n">{{ k.findings }}</span></a>
-      {% for key, a in areas.items() %}<a href="{{ prefix }}/findings?area={{ key }}">{{ loc((a.el, a.en), '') }} <span class="n">{{ a.n }}</span></a>{% endfor %}
+      <a href="{{ prefix }}/findings" aria-current="true" data-tip="{{ tip('findings_all') }}">{{ _('Findings') }} <span class="n">{{ k.findings }}</span></a>
+      {% for key, a in areas.items() %}<a href="{{ prefix }}/findings?area={{ key }}" data-tip="{{ tip('area_' ~ key) }}">{{ loc((a.el, a.en), '') }} <span class="n">{{ a.n }}</span></a>{% endfor %}
     </nav>
   </div>
   {{ finding_rows(top) }}
@@ -30,14 +31,14 @@
 
 <div class="two-col" style="margin-top:16px">
   <div class="panel">
-    <div class="panel-head"><h2>{{ _('Deadlines') }}</h2></div>
+    <div class="panel-head"><h2>{{ term(_('Deadlines'), 'deadlines') }}</h2></div>
     {{ deadlines(cal) }}
   </div>
   <div class="panel">
-    <div class="panel-head"><h2>{{ _('Bank accounts') }}</h2></div>
+    <div class="panel-head"><h2>{{ term(_('Bank accounts'), 'accounts') }}</h2></div>
     <div class="table-wrap"><table><tbody>
     {% for a in accounts %}
-      <tr><td><a href="{{ prefix }}/bank?account={{ a.id }}" data-tip="{{ a.iban }}">{{ a.name }}</a></td><td class="num">{{ a.balance|money }}</td><td class="num">{% if a.issues %}<a class="t-error" href="{{ prefix }}/bank?account={{ a.id }}&amp;status=issues">{{ a.issues }} {{ _('findings') }}</a>{% endif %}</td></tr>
+      <tr><td><a href="{{ prefix }}/bank?account={{ a.id }}" data-tip="{{ a.iban }}">{{ a.name }}</a></td><td class="num"><span class="about" tabindex="0" data-tip="{{ tape([(_('Opening balance'), a.opening_balance), (_('Money in'), a.money_in), (_('Money out'), -a.money_out)], a.balance) }}">{{ a.balance|money }}</span></td><td class="num">{% if a.issues %}<a class="t-error" href="{{ prefix }}/bank?account={{ a.id }}&amp;status=issues">{{ a.issues }} {{ _('findings') }}</a>{% endif %}</td></tr>
     {% endfor %}
     </tbody></table></div>
   </div>

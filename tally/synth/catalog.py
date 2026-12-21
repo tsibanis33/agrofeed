@@ -49,6 +49,19 @@ FEEDS = [
     ("ORG", "Βιολογική τροφή ωοτόκων", "Organic layer feed", 640),
 ]
 
+# VAT: feed prepared for livestock and the by-products of the food industries are at 6 % (VAT code, Annex III par. 31, since
+# 1.10.2021), feed maize too (par. 18); other cereals and oils at 13 %. Items not listed take their supplier's rate.
+FEED_VAT = 6.0
+ITEM_VAT = {"CRN": 6.0, "BAR": 13.0, "WHT": 13.0, "BRN": 6.0, "SUN": 6.0, "SOL": 13.0, "SOY": 6.0, "PMX": 6.0, "DCP": 24.0,
+            "LIM": 24.0, "SAL": 13.0}
+
+# further sample companies of an accounting office: Greek name, English name, tax number, city, size against the first
+CLIENTS = [
+    ("Θεσσαλικά Φυράματα Α.Ε.", "Thessaly Mash S.A.", "094431820", "Τρίκαλα", 0.45),
+    ("Κτηνοτροφικά Εφόδια Πιερίας Ι.Κ.Ε.", "Pieria Livestock Supplies P.C.", "801227634", "Κατερίνη", 0.3),
+    ("Μύλοι Ζωοτροφών Ηπείρου Α.Β.Ε.Ε.", "Epirus Feed Mills S.A.", "099367451", "Ιωάννινα", 0.6),
+]
+
 # supplier kinds: key, category, name, country, VAT %, items (code, Greek, English, unit, price), how often
 SUPPLIERS = [
     ("grain1", "Σιτηρά", "Σιτεμπορική {s} Α.Ε.", "GR", 13, [("CRN", "Καλαμπόκι κτηνοτροφικό", "Feed maize", "ΤΝ", 215)], "harvest"),
@@ -69,3 +82,11 @@ SUPPLIERS = [
     ("lab", "Αναλύσεις", "Εργαστήριο Αναλύσεων {s}", "GR", 24, [("LAB", "Χημικές αναλύσεις πρώτων υλών", "Raw material lab analyses", "ΤΕΜ", 38)], "monthly"),
     ("ins", "Ασφάλιστρα", "Ασφαλιστική Πεδιάδας Α.Ε.", "GR", 0, [("INS", "Ασφάλιστρα εγκαταστάσεων και αποθεμάτων", "Plant and stock insurance", "ΤΕΜ", 4200)], "quarterly"),
 ]
+
+
+def client(cid: str) -> dict:
+    """What `generate` needs to make sample company number `cid`; the first is the configured one."""
+    if cid == "1":
+        return {}
+    el, en, afm, city, size = CLIENTS[(int(cid) - 2) % len(CLIENTS)]
+    return dict(company=dict(NAME=el, NAME_EN=en, AFM=afm, CITY=city), size=size)

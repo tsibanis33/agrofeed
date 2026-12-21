@@ -82,6 +82,8 @@ class Gen:
     accounts: list[dict] = field(default_factory=list)
     bank: list[dict] = field(default_factory=list)
     planted: list[dict] = field(default_factory=list)
+    receipts: list[dict] = field(default_factory=list)
+    company: dict = field(default_factory=dict)
     seq: dict = field(default_factory=lambda: defaultdict(int))
     mark_no: int = 400001267300000
 
@@ -143,9 +145,14 @@ def _company_name(rng, pattern, used):
     raise RuntimeError("ran out of names")
 
 
-def generate(seed: int | None = None, as_of: date | None = None) -> dict:
-    rng = random.Random(seed if seed is not None else settings.seed)
-    g = Gen(rng=rng, as_of=as_of or settings.as_of, start=settings.start)
+def generate(seed: int | None = None, as_of: date | None = None, company: dict | None = None, size: float = 1.0) -> dict:
+    """`company` (NAME, NAME_EN, AFM, CITY) and `size` make another, smaller company of the same trade."""
+    seed = seed if seed is not None else settings.seed
+    rng = random.Random(seed)
+    rng2 = random.Random(seed + 1)  # for the later additions, so that the first company's story stays as it was
+    company = company or dict(NAME=settings.company_name, NAME_EN=settings.company_name_en, AFM=settings.company_afm,
+                              CITY=settings.company_city)
+    g = Gen(rng=rng, as_of=as_of or settings.as_of, start=settings.start, company=company)
     used: set[str] = set()
 
     # ---- bank accounts: collections, payments, cheques ---------------------------------------------------------
@@ -158,7 +165,7 @@ def generate(seed: int | None = None, as_of: date | None = None) -> dict:
     # ---- items -------------------------------------------------------------------------------------------------
     feeds = {}
     for code, el, en, price in cat.FEEDS:
-        m = dict(MTRL=g.nid("mtrl"), CODE="ΖΩ-" + code, NAME=el, NAME_EN=en, MTRUNIT="ΤΝ", VATPRC=13.0, MTRGROUP="Έτοιμη ζωοτροφή",
+        m = dict(MTRL=g.nid("mtrl"), CODE="ΖΩ-" + code, NAME=el, NAME_EN=en, MTRUNIT="ΤΝ", VATPRC=cat.FEED_VAT, MTRGROUP="Έτοιμη ζωοτροφή",
                  SODTYPE=51, PRICEW=price, PURPRICE=None)
         g.mtrl.append(m)
         feeds[code] = m
@@ -169,14 +176,14 @@ def generate(seed: int | None = None, as_of: date | None = None) -> dict:
                 continue
             group = {"TRN": "Υπηρεσία", "KWH": "Υπηρεσία", "SRV": "Υπηρεσία", "LAB": "Υπηρεσία", "INS": "Υπηρεσία",
                      "BAG": "Συσκευασία", "DSL": "Αναλώσιμο", "PMX": "Premix", "DCP": "Premix"}.get(code, "Πρώτη ύλη")
-            m = dict(MTRL=g.nid("mtrl"), CODE="ΠΥ-" + code, NAME=el, NAME_EN=en, MTRUNIT=unit, VATPRC=float(vat if vat else 13),
+            m = dict(MTRL=g.nid("mtrl"), CODE="ΠΥ-" + code, NAME=el, NAME_EN=en, MTRUNIT=unit, VATPRC=cat.ITEM_VAT.get(code, float(vat)),
                      MTRGROUP=group, SODTYPE=52 if group == "Υπηρεσία" else 51, PRICEW=None, PURPRICE=price)
             g.mtrl.append(m)
             raw[code] = m
 
     # ---- customers ---------------------------------------------------------------------------------------------
     customers = []
-    n_cust = 68
+    n_cust = max(14, round(68 * size))
     for i in range(n_cust):
         r, acc = rng.random(), 0.0
         for kind in cat.CUSTOMER_KINDS:
@@ -231,7 +238,7 @@ def generate(seed: int | None = None, as_of: date | None = None) -> dict:
                  TRDCATEGORY=catg, PAYMENTDAYS={"harvest": 45, "soy": 30, "weekly": 30, "monthly": 60, "biweekly": 15,
                                                 "rare": 30, "quarterly": 15}[freq],
                  CRDLIMIT=None, IBAN=iban(rng, rng.choice(["011", "017", "014", "026"]), "GR" if not foreign else country),
-                 PAYMODE="Έμβασμα", ISACTIVE=1, _key=key, _vat=vat, _items=items, _freq=freq, _real_afm=None)
+                 PAYMODE="Έμβασμα", EMAIL=f"logistirio@promitheftis-{i + 1:02d}.example", ISACTIVE=1, _key=key, _vat=vat, _items=items, _freq=freq, _real_afm=None)
         suppliers[key] = t
         g.trdr.append(t)
     # C02 + P08: the maintenance supplier's tax number has two digits swapped in the ERP
@@ -253,7 +260,8 @@ def generate(seed: int | None = None, as_of: date | None = None) -> dict:
             continue
         season = 1.0 + 0.12 * (d.month in (1, 2, 3, 11, 12)) - 0.1 * (d.month in (7, 8))
         price_idx = 1.06 + 0.04 * ((d - g.start).days / 365)
-        for _ in range(rng.choices([3, 4, 5, 6, 7], [1, 3, 4, 3, 1])[0] if season > 0.95 else rng.choice([2, 3, 4, 5])):
+        today = rng.choices([3, 4, 5, 6, 7], [1, 3, 4, 3, 1])[0] if season > 0.95 else rng.choice([2, 3, 4, 5])
+        for _ in range(today if size == 1.0 else max(1, round(today * size))):
             c = rng.choices(customers, weights)[0]
             if d < c["_start"]:
                 continue
@@ -270,7 +278,7 @@ def generate(seed: int | None = None, as_of: date | None = None) -> dict:
                 m = feeds[code]
                 qty = round(rng.uniform(lo, hi) / (1 if code != "CON" else 3), 1 if code != "CON" else 2)
                 price = round(m["PRICEW"] * price_idx * rng.uniform(0.96, 1.03), 2)
-                g.line(doc, m, qty, price, 0.0 if foreign else 13.0)
+                g.line(doc, m, qty, price, 0.0 if foreign else m["VATPRC"])
             if c["_monthly"]:
                 pending_notes[c["TRDR"]].append(doc)
             else:
@@ -290,7 +298,7 @@ def generate(seed: int | None = None, as_of: date | None = None) -> dict:
                 for n in notes_m:
                     n["FINDOCS"] = inv["FINDOC"]
                     for ln in [x for x in g.lines if x["FINDOC"] == n["FINDOC"]]:
-                        g.line(inv, next(m for m in g.mtrl if m["MTRL"] == ln["MTRL"]), ln["QTY1"], ln["PRICE"], 13.0)
+                        g.line(inv, next(m for m in g.mtrl if m["MTRL"] == ln["MTRL"]), ln["QTY1"], ln["PRICE"], ln["VATPRC"])
                     notes.remove(n)
                 sales.append(inv)
 
@@ -320,6 +328,22 @@ def generate(seed: int | None = None, as_of: date | None = None) -> dict:
                 n["FINDOCS"] = None
                 g.plant("S08", findoc=n["FINDOC"], trdr=n["TRDR"], note="delivery note not invoiced by the 15th")
 
+    # D02: one monthly invoice bills more tonnes than its delivery notes carried (a quantity keyed again by hand)
+    wrong_inv = None
+    monthly = [s for s in sales if s["FPRMS"] == "ΤΙΜ" and s["TRNDATE"] >= settings.receipts_from]
+    if monthly:
+        inv = rng2.choice(monthly)
+        ln = next(x for x in g.lines if x["FINDOC"] == inv["FINDOC"])
+        more = round(rng2.uniform(1.0, 3.0), 1)
+        ln["QTY1"] = round(ln["QTY1"] + more, 2)
+        val = round(ln["QTY1"] * ln["PRICE"], 2)
+        dv, dt = round(val - ln["LINEVAL"], 2), round(val * ln["VATPRC"] / 100 - ln["VATAMNT"], 2)
+        ln["LINEVAL"], ln["VATAMNT"] = val, round(ln["VATAMNT"] + dt, 2)
+        inv["NETAMNT"], inv["VATAMNT"] = round(inv["NETAMNT"] + dv, 2), round(inv["VATAMNT"] + dt, 2)
+        inv["SUMAMNT"] = round(inv["NETAMNT"] + inv["VATAMNT"], 2)
+        wrong_inv = inv["FINDOC"]
+        g.plant("D02", findoc=inv["FINDOC"], trdr=inv["TRDR"])
+
     # credit notes: volume discounts and returns, linked to the invoice they correct
     credits = []
     for s in list(sales):
@@ -335,7 +359,7 @@ def generate(seed: int | None = None, as_of: date | None = None) -> dict:
                    ln["PRICE"], ln["VATPRC"])
             credits.append(cn)
     # S09: a credit note that names no invoice
-    orphan = credits[-3]
+    orphan = credits[-3] if len(credits) >= 3 else credits[-1]
     orphan["FINDOCS"] = None
     g.plant("S09", findoc=orphan["FINDOC"], trdr=orphan["TRDR"])
 
@@ -364,7 +388,7 @@ def generate(seed: int | None = None, as_of: date | None = None) -> dict:
             if code == "SOL":
                 qty = rng.uniform(8, 24)
             qty = round(qty, 0 if unit in ("ΤΕΜ", "ΔΡΟΜ", "KWh", "ΛΙΤ") else 2)
-            g.line(doc, m, qty, round(price * rng.uniform(0.95, 1.06), 4 if price < 5 else 2), 0.0 if foreign else float(s["_vat"]))
+            g.line(doc, m, qty, round(price * rng.uniform(0.95, 1.06), 4 if price < 5 else 2), 0.0 if foreign else m["VATPRC"])
         purchases.append(doc)
         return doc
 
@@ -401,15 +425,23 @@ def generate(seed: int | None = None, as_of: date | None = None) -> dict:
         purchases.append(cn)
 
     # ---- myDATA, clean ------------------------------------------------------------------------------------------
-    comp_afm = settings.company_afm
+    comp_afm = company["AFM"]
+    rate_of = {m["MTRL"]: m["VATPRC"] for m in g.mtrl}
+
+    def channel(d: date) -> str:
+        return "provider" if d >= settings.einvoice_from else "erp"
+
+    def own_vat(doc: dict) -> float:
+        """The VAT the buyer accounts for on an intra-EU purchase: each line at its item's rate."""
+        return round(sum(ln["LINEVAL"] * rate_of[ln["MTRL"]] / 100 for ln in g.lines if ln["FINDOC"] == doc["FINDOC"]), 2)
 
     def md_income(doc: dict) -> dict:
         c = doc["_cust"]
         m = dict(id=g.nid("md"), direction="income", mark=g.mark(), inv_type=doc["MYDATA_TYPE"], issuer_afm=comp_afm,
-                 issuer_name=settings.company_name, counter_afm=c["AFM"], counter_name=c["NAME"], counter_country=c["COUNTRY"],
+                 issuer_name=company["NAME"], counter_afm=c["AFM"], counter_name=c["NAME"], counter_country=c["COUNTRY"],
                  series=doc["SERIES"], aa=str(doc["_num"]), issue_date=doc["TRNDATE"], net=doc["NETAMNT"], vat=doc["VATAMNT"],
                  total=doc["SUMAMNT"], classified=1 if doc["MYDATA_TYPE"] != "9.3" else 0,
-                 classification=doc["MYDATA_CLASS"], cancelled=0, related_mark=None)
+                 classification=doc["MYDATA_CLASS"], cancelled=0, related_mark=None, channel=channel(doc["TRNDATE"]))
         g.md.append(m)
         doc["MYDATA_MARK"], doc["MYDATA_STATUS"] = m["mark"], "Εστάλη"
         doc["_md"] = m
@@ -425,12 +457,12 @@ def generate(seed: int | None = None, as_of: date | None = None) -> dict:
         s = doc["_sup"]
         foreign = s["COUNTRY"] != "GR"
         m = dict(id=g.nid("md"), direction="expense", mark=g.mark(), inv_type=doc["MYDATA_TYPE"],
-                 issuer_afm=s["_real_afm"] or s["AFM"], issuer_name=s["NAME"], counter_afm=comp_afm, counter_name=settings.company_name,
+                 issuer_afm=s["_real_afm"] or s["AFM"], issuer_name=s["NAME"], counter_afm=comp_afm, counter_name=company["NAME"],
                  counter_country="GR", series=doc["SUPINV"].rsplit("-", 1)[0], aa=doc["SUPINV"].rsplit("-", 1)[1],
                  issue_date=doc["TRNDATE"],
-                 net=doc["NETAMNT"], vat=doc["VATAMNT"] if not foreign else round(doc["NETAMNT"] * 0.13, 2),
+                 net=doc["NETAMNT"], vat=doc["VATAMNT"] if not foreign else own_vat(doc),
                  total=doc["SUMAMNT"] if not foreign else doc["NETAMNT"], classified=1, classification=doc["MYDATA_CLASS"],
-                 cancelled=0, related_mark=None)
+                 cancelled=0, related_mark=None, channel=None)
         m.update(over)
         g.md.append(m)
         doc["_md"] = m
@@ -470,7 +502,7 @@ def generate(seed: int | None = None, as_of: date | None = None) -> dict:
         m = doc["_md"]
         delta = round(rng.choice([-1, 1]) * rng.uniform(150, 900), 2)
         m["net"] = round(m["net"] + delta, 2)
-        m["vat"] = round(m["net"] * 0.13, 2)
+        m["vat"] = round(m["net"] * doc["VATAMNT"] / doc["NETAMNT"], 2)
         m["total"] = round(m["net"] + m["vat"], 2)
         g.plant("S02", findoc=doc["FINDOC"], mydata_id=m["id"], note="edited after transmission")
     # S03: cancelled in the ERP, still valid in myDATA (no cancellation sent)
@@ -497,12 +529,39 @@ def generate(seed: int | None = None, as_of: date | None = None) -> dict:
     c = rng.choice([x for x in customers if x["COUNTRY"] == "GR" and not x["_monthly"] and x is not bad])
     ghost_no = g.nid("series:ΤΔΑ")
     net = round(rng.uniform(3000, 9000), 2)
-    m = dict(id=g.nid("md"), direction="income", mark=g.mark(), inv_type="1.1", issuer_afm=comp_afm, issuer_name=settings.company_name,
+    m = dict(id=g.nid("md"), direction="income", mark=g.mark(), inv_type="1.1", issuer_afm=comp_afm, issuer_name=company["NAME"],
              counter_afm=c["AFM"], counter_name=c["NAME"], counter_country="GR", series="ΤΔΑ", aa=str(ghost_no),
-             issue_date=g.as_of - timedelta(days=33), net=net, vat=round(net * 0.13, 2), total=round(net * 1.13, 2), classified=1,
-             classification="E3_561_001", cancelled=0, related_mark=None)
+             issue_date=g.as_of - timedelta(days=33), net=net, vat=round(net * cat.FEED_VAT / 100, 2), total=round(net * (1 + cat.FEED_VAT / 100), 2),
+             classified=1, classification="E3_561_001", cancelled=0, related_mark=None, channel="provider")
     g.md.append(m)
     g.plant("S04", mydata_id=m["id"], trdr=c["TRDR"])
+    # S11: the provider's connection was down for a morning; two invoices went out from the ERP and were never reissued
+    for doc in take([s for s in recent if s.get("_md") and not s["ISCANCEL"]], 2):
+        recent.remove(doc)
+        doc["_md"]["channel"] = "erp"
+        g.plant("S11", findoc=doc["FINDOC"], mydata_id=doc["_md"]["id"], trdr=doc["TRDR"])
+
+    # ---- delivery notes: what the customers confirmed on receipt (recorded since the company got ready for phase B) ---
+    by_doc = defaultdict(list)
+    for ln in g.lines:
+        by_doc[ln["FINDOC"]].append(ln)
+    sent = [n for n in g.docs if n["SOSOURCE"] == 1151 and n.get("_md") and n["TRNDATE"] >= settings.receipts_from
+            and n["TRNDATE"] <= g.as_of - timedelta(days=settings.receipt_grace_days + 2)]
+    rng2.shuffle(sent)
+    untouched = [n for n in sent if n["FINDOCS"] != wrong_inv]
+    silent = take(untouched, 2)  # D03: nobody confirmed the receipt
+    short = take([n for n in untouched if n["FINDOCS"]], 1) + take([n for n in untouched if not n["FINDOCS"]], 1)  # D01
+    for n in silent:
+        g.plant("D03", findoc=n["FINDOC"], trdr=n["TRDR"])
+    for n in sent:
+        if n in silent:
+            continue
+        for i, ln in enumerate(by_doc[n["FINDOC"]], 1):
+            less = round(rng2.uniform(0.3, 1.2), 1) if n in short and i == 1 else 0.0
+            g.receipts.append(dict(id=g.nid("receipt"), mark=n["_md"]["mark"], linenum=i, qty=round(ln["QTY1"] - min(less, ln["QTY1"] / 2), 2),
+                                   received_on=n["TRNDATE"] + timedelta(days=rng2.choice([0, 0, 1]))))
+        if n in short:
+            g.plant("D01", findoc=n["FINDOC"], trdr=n["TRDR"])
 
     precent = [p for p in purchases if p["TRNDATE"] >= date(2026, 9, 1) and p["FPRMS"] == "ΑΓΟ" and p["_sup"]["_key"] != "maint"]
     rng.shuffle(precent)
@@ -546,18 +605,19 @@ def generate(seed: int | None = None, as_of: date | None = None) -> dict:
         qty = {"ΤΝ": 96.0, "ΔΡΟΜ": 9, "ΛΙΤ": 3200, "ΤΕΜ": 12000}[unit]
         net = round(qty * price, 2)
         m = dict(id=g.nid("md"), direction="expense", mark=g.mark(), inv_type="1.1", issuer_afm=s["AFM"], issuer_name=s["NAME"],
-                 counter_afm=comp_afm, counter_name=settings.company_name, counter_country="GR", series="ΤΔΑ", aa=str(sup_no[key]),
-                 issue_date=g.as_of - timedelta(days=rng.randint(12, 40)), net=net, vat=round(net * s["_vat"] / 100, 2),
-                 total=round(net * (1 + s["_vat"] / 100), 2), classified=0, classification=None, cancelled=0, related_mark=None)
+                 counter_afm=comp_afm, counter_name=company["NAME"], counter_country="GR", series="ΤΔΑ", aa=str(sup_no[key]),
+                 issue_date=g.as_of - timedelta(days=rng.randint(12, 40)), net=net, vat=round(net * raw[code]["VATPRC"] / 100, 2),
+                 total=round(net * (1 + raw[code]["VATPRC"] / 100), 2), classified=0, classification=None, cancelled=0,
+                 related_mark=None, channel=None)
         g.md.append(m)
         g.plant("P01", mydata_id=m["id"], trdr=s["TRDR"])
     # P07: a supplier credit note in myDATA that the books do not have
     s = suppliers["grain2"]
     net = round(rng.uniform(600, 1800), 2)
     m = dict(id=g.nid("md"), direction="expense", mark=g.mark(), inv_type="5.1", issuer_afm=s["AFM"], issuer_name=s["NAME"],
-             counter_afm=comp_afm, counter_name=settings.company_name, counter_country="GR", series="ΠΤ", aa=str(sup_no["grain2"] + 7),
+             counter_afm=comp_afm, counter_name=company["NAME"], counter_country="GR", series="ΠΤ", aa=str(sup_no["grain2"] + 7),
              issue_date=g.as_of - timedelta(days=21), net=net, vat=round(net * 0.13, 2), total=round(net * 1.13, 2), classified=0,
-             classification=None, cancelled=0, related_mark=None)
+             classification=None, cancelled=0, related_mark=None, channel=None)
     g.md.append(m)
     g.plant("P07", mydata_id=m["id"], trdr=s["TRDR"])
     # P08: the maintenance supplier's invoices, booked under the swapped tax number
@@ -860,8 +920,8 @@ def _fund_and_sweep(g: Gen, a_in: int, a_out: int, a_chq: int) -> None:
         if working(d) and bal + out < floor:
             amt = float(-(-(top - (bal + out)) // 10_000) * 10_000)
             ref = "ΜΕΤΑΦΟΡΑ"
-            g.btx(a_in, d, -amt, f"ΜΕΤΑΦΟΡΑ ΣΕ ΛΟΓ. {acc[a_out]['iban'][-6:]}", bank_upper(settings.company_name), acc[a_out]["iban"], ref, kind="own")
-            g.btx(a_out, d, amt, f"ΜΕΤΑΦΟΡΑ ΑΠΟ ΛΟΓ. {acc[a_in]['iban'][-6:]}", bank_upper(settings.company_name), acc[a_in]["iban"], ref, kind="own")
+            g.btx(a_in, d, -amt, f"ΜΕΤΑΦΟΡΑ ΣΕ ΛΟΓ. {acc[a_out]['iban'][-6:]}", bank_upper(g.company["NAME"]), acc[a_out]["iban"], ref, kind="own")
+            g.btx(a_out, d, amt, f"ΜΕΤΑΦΟΡΑ ΑΠΟ ΛΟΓ. {acc[a_in]['iban'][-6:]}", bank_upper(g.company["NAME"]), acc[a_in]["iban"], ref, kind="own")
             bal += amt
         bal += out
         d += timedelta(days=1)
@@ -876,8 +936,8 @@ def _fund_and_sweep(g: Gen, a_in: int, a_out: int, a_chq: int) -> None:
             i += 1
         if sweep_d <= g.as_of and bal > 25_000:
             amt = round(bal - 20_000, 2)
-            g.btx(a_chq, sweep_d, -amt, f"ΜΕΤΑΦΟΡΑ ΣΕ ΛΟΓ. {acc[a_in]['iban'][-6:]}", bank_upper(settings.company_name), acc[a_in]["iban"], "ΜΕΤΑΦΟΡΑ", kind="own")
-            g.btx(a_in, sweep_d, amt, f"ΜΕΤΑΦΟΡΑ ΑΠΟ ΛΟΓ. {acc[a_chq]['iban'][-6:]}", bank_upper(settings.company_name), acc[a_chq]["iban"], "ΜΕΤΑΦΟΡΑ", kind="own")
+            g.btx(a_chq, sweep_d, -amt, f"ΜΕΤΑΦΟΡΑ ΣΕ ΛΟΓ. {acc[a_in]['iban'][-6:]}", bank_upper(g.company["NAME"]), acc[a_in]["iban"], "ΜΕΤΑΦΟΡΑ", kind="own")
+            g.btx(a_in, sweep_d, amt, f"ΜΕΤΑΦΟΡΑ ΑΠΟ ΛΟΓ. {acc[a_chq]['iban'][-6:]}", bank_upper(g.company["NAME"]), acc[a_chq]["iban"], "ΜΕΤΑΦΟΡΑ", kind="own")
             bal -= amt
         d = month_end(d) + timedelta(days=1)
 
@@ -887,10 +947,13 @@ def _clean(rows: list[dict]) -> list[dict]:
 
 
 def _write(g: Gen) -> None:
+    for t in g.trdr:
+        t.setdefault("EMAIL", f"info@pelatis-{t['TRDR']:03d}.example")
     tables = [
-        ("COMPANY", [dict(COMPANY=1, NAME=settings.company_name, AFM=settings.company_afm, IRSDATA="ΦΑΕ Λάρισας", CITY=settings.company_city)]),
+        ("COMPANY", [dict(COMPANY=1, NAME=g.company["NAME"], NAME_EN=g.company["NAME_EN"], AFM=g.company["AFM"], IRSDATA="ΦΑΕ " + g.company["CITY"],
+                          CITY=g.company["CITY"])]),
         ("TRDR", _clean(g.trdr)), ("MTRL", _clean(g.mtrl)), ("FINDOC", _clean(sorted(g.docs, key=lambda x: x["FINDOC"]))),
-        ("MTRLINES", _clean(g.lines)), ("TRDTRNMATCH", _clean(g.match)), ("mydata_doc", _clean(g.md)),
+        ("MTRLINES", _clean(g.lines)), ("TRDTRNMATCH", _clean(g.match)), ("mydata_doc", _clean(g.md)), ("delivery_receipt", g.receipts),
         ("bank_account", g.accounts), ("bank_txn", sorted(g.bank, key=lambda t: (t["booked_on"], t["id"]))), ("planted", g.planted),
     ]
     with db.write() as conn:

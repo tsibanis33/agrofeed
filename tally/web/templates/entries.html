@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% from "partials/macros.html" import info, term, th with context %}
+{% block title %}{{ _('Entries') }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <h1>{{ _('Entries') }}{{ info(tip('e_page')) }}</h1>
+  <div class="actions">
+    <form method="post" action="{{ prefix }}/entries/approve"><button class="btn" type="submit" data-tip="{{ tip('e_approve_all') }}">{{ _('Approve all') }}</button></form>
+    <a class="btn" href="{{ prefix }}/api/v1/entries.csv?lang={{ lang }}" data-tip="{{ tip('e_export') }}">Excel</a>
+  </div>
+</div>
+<div class="panel">
+  {% if rows %}
+  <div class="table-wrap" tabindex="0"><table>
+    <thead><tr>{{ th(_('Date'), 'col_find_date') }}{{ th(_('Entry'), 'e_kind') }}{{ th(_('Customer or supplier'), 'col_partner') }}{{ th(_('Debit'), 'e_debit') }}{{ th(_('Credit'), 'e_credit') }}{{ th(_('Amount'), 'e_amount', true) }}{{ th(_('Finding'), 'e_finding') }}{{ th(_('Status'), 'col_status') }}</tr></thead>
+    <tbody>{% for e in rows %}
+      <tr>
+        <td>{{ e.ref_date|dt }}</td><td>{{ loc(e.kind, '') }}</td>
+        <td class="cut">{% if e.trdr %}<a href="{{ prefix }}/partner/{{ e.trdr }}">{{ e.trader }}</a>{% else %}<span class="t-error">{{ _('to be chosen') }}</span>{% endif %}</td>
+        {% for side in ('debit', 'credit') %}<td>{% for x in e.lines if x[side] %}<span class="about acc" tabindex="0" data-tip="{{ x.el if lang == 'el' else x.en }}&#10;{{ x[side]|money }}">{{ x.account }}</span>{% endfor %}</td>{% endfor %}
+        <td class="num">{{ e.total|money }}</td>
+        <td><a class="tag {{ e.severity }}" href="{{ prefix }}/finding/{{ e.key }}" data-tip="{{ rule_title(e.rule) }}&#10;{{ loc(e, 'msg') }}">{{ e.rule }}</a></td>
+        <td>{% if e.status == 'open' and e.complete %}<form method="post" action="{{ prefix }}/entries/approve"><input type="hidden" name="key" value="{{ e.key }}"><button class="link" type="submit">{{ _('Approve') }}</button></form>{% elif e.status == 'open' %}<span class="muted">{{ _('incomplete') }}</span>{% else %}<span class="sev ok">{{ status_label(e.status) }}</span>{% endif %}</td>
+      </tr>
+    {% endfor %}</tbody>
+  </table></div>
+  {% else %}<div class="empty">{{ _('Nothing found here.') }}</div>{% endif %}
+</div>
+{% endblock %}

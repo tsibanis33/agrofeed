@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% from "partials/macros.html" import info, term, th, rules_tags with context %}
+{% block title %}{{ _('Suppliers to write to') }}{% endblock %}
+{% block content %}
+<div class="page-head"><h1>{{ _('Suppliers to write to') }}{{ info(tip('c_page')) }}</h1></div>
+<div class="panel">
+  {% if groups %}
+  <div class="table-wrap" tabindex="0"><table>
+    <thead><tr>{{ th(_('Supplier'), 'c_supplier') }}{{ th(_('Findings'), 'col_rules') }}{{ th(_('Documents'), 'c_docs', true) }}{{ th(_('VAT at risk'), 'col_find_vat', true) }}{{ th(_('Act by'), 'c_deadline') }}{{ th(_('Days'), 'c_days', true) }}</tr></thead>
+    <tbody>{% for g in groups %}
+      <tr {% if g.days_left is not none and g.days_left < 7 %}class="is-blocked"{% endif %}>
+        <td class="cut"><a href="#s{{ g.trdr }}">{{ g.name }}</a></td><td>{{ rules_tags(g.rules|join(',')) }}</td><td class="num">{{ g['items']|length }}</td>
+        <td class="num">{{ g.vat|money if g.vat else '' }}</td><td>{{ g.deadline|dt if g.deadline else '' }}</td>
+        <td class="num {% if g.days_left is not none and g.days_left < 7 %}t-error{% endif %}">{% if g.days_left is not none %}{% if g.days_left < 0 %}<span class="about" tabindex="0" data-tip="{{ tip('c_late') }}">{{ g.days_left }}</span>{% else %}{{ g.days_left }}{% endif %}{% endif %}</td></tr>
+    {% endfor %}</tbody>
+  </table></div>
+  {% else %}<div class="empty">{{ _('Nothing found here.') }}</div>{% endif %}
+</div>
+{% for g in groups %}
+<details class="panel" id="s{{ g.trdr }}"><summary>{{ g.name }} <span class="muted">{{ g.email }}</span></summary>
+  <div class="panel-body">
+    <pre class="letter" id="l{{ g.trdr }}">{{ loc(g, 'body') }}</pre>
+    <div class="actions" style="margin-top:12px">
+      <a class="btn" href="mailto:{{ g.email }}?subject={{ loc(g, 'subject')|urlencode }}&amp;body={{ loc(g, 'body')|urlencode }}">{{ _('Open in mail') }}</a>
+      <button class="btn" type="button" onclick="navigator.clipboard.writeText(document.getElementById('l{{ g.trdr }}').textContent); this.textContent = '{{ _('Copied') }}'">{{ _('Copy') }}</button>
+      <a href="{{ prefix }}/partner/{{ g.trdr }}">{{ _('Supplier') }}</a>
+    </div>
+  </div>
+</details>
+{% endfor %}
+<script>
+  const open = () => { const d = document.getElementById(location.hash.slice(1)); if (d) d.open = true; };
+  addEventListener('hashchange', open); open();
+</script>
+{% endblock %}

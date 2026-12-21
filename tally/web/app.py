@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Annotated
 from urllib.parse import urlencode
 
-from fastapi import FastAPI, Form, HTTPException, Request
+from fastapi import FastAPI, File, Form, HTTPException, Request, Response, UploadFile
 from fastapi import Path as PathParam
 from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
@@ -21,11 +21,12 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from .. import db
 from ..config import settings
-from ..domain import views
-from ..domain.rules import AREAS, RULES
+from ..domain import views, work
+from ..domain.rules import AREAS, OWNER, OWNERS, RULES
 from ..i18n import T
 from . import howitworks
 from .api import router as api_router
+from .tips import TIPS
 
 HERE = Path(__file__).parent
 MAX_ID = 2**63 - 1  # what SQLite can hold
@@ -92,6 +93,7 @@ def route_path(request: Request) -> str:
 async def keep_prefix_on_redirects(request: Request, call_next):
     lang = request.query_params.get("lang") or request.cookies.get("lang") or settings.default_lang
     LANG.set(lang if lang in ("el", "en") else "el")
+    db.set_client(request.query_params.get("client") or request.cookies.get("client"))
     if request.method in ("GET", "HEAD") and not route_path(request).startswith("/mcp"):
         with db.snapshot():  # a page makes many queries: all of them see the same data
             resp = await call_next(request)
@@ -180,6 +182,37 @@ def how_label(how: str) -> str:
     return loc(HOW.get(how, (how, how)), "")
 
 
+def tip(key: str) -> str:
+    """The description of an area, figure or column."""
+    return loc(TIPS[key], "")
+
+
+def tape(rows, total=None) -> str:
+    """How a total adds up, one amount a line like an adding machine's tape: (label, amount) rows, then the total."""
+    lines = [f"{'−' if v < 0 else '+' if i else ''} {money(abs(v))}  {label}".strip() for i, (label, v) in enumerate(rows)]
+    return "\n".join(lines + ([f"= {money(total)}"] if total is not None else []))
+
+
+def company_name() -> str:
+    try:
+        co = views.company()
+    except Exception:  # no schema yet
+        return settings.company_name if LANG.get() == "el" else settings.company_name_en
+    return co["NAME"] if LANG.get() == "el" else co.get("NAME_EN") or co["NAME"]
+
+
+def status_label(s: str) -> str:
+    return loc(work.STATUSES.get(s, work.STATUSES["open"]), "")
+
+
+def owner_label(o: str) -> str:
+    return loc(OWNERS[o], "")
+
+
+def qty(v) -> str:
+    return "" if v is None else num(v, 2).rstrip("0").rstrip(",.")
+
+
 def kind_label(k: str) -> str:
     return loc(views.KIND_LABEL[k], "")
 
@@ -193,15 +226,19 @@ def qs(request: Request, **kw) -> str:
     return "?" + urlencode(p) if p else ""
 
 
-templates.env.filters.update({"num": num, "money": money, "kmoney": kmoney, "dt": dt, "month": month_label})
+templates.env.filters.update({"num": num, "money": money, "kmoney": kmoney, "dt": dt, "month": month_label, "qty": qty,
+                              "basis": lambda r: (r.basis_el, r.basis_en), "owner": lambda r: OWNER.get(r.code, "us")})
 templates.env.globals.update({"_": _, "loc": loc, "rule_title": rule_title, "RULES": RULES, "AREAS": AREAS, "settings": settings,
-                              "kind_label": kind_label, "severities": severities, "how_label": how_label, "qs": qs})
+                              "kind_label": kind_label, "severities": severities, "how_label": how_label, "qs": qs, "tip": tip, "tape": tape,
+                              "status_label": status_label, "owner_label": owner_label, "STATUSES": work.STATUSES})
 
 
 def render(request: Request, name: str, status_code: int = 200, **ctx):
     ctx.update(request=request, path=route_path(request), prefix=prefix_of(request), DEMO_MODE=settings.demo_mode, lang=LANG.get(),
-               company=settings.company_name if LANG.get() == "el" else settings.company_name_en, as_of=settings.as_of)
+               company=company_name(), as_of=settings.as_of, several=len(db.client_ids()) > 1)
     resp = templates.TemplateResponse(request, name, ctx, status_code=status_code)
+    if request.query_params.get("client") in db.client_ids():
+        resp.set_cookie("client", request.query_params["client"], max_age=3600 * 24 * 365, samesite="lax")
     if request.query_params.get("lang") in ("el", "en"):
         resp.set_cookie("lang", request.query_params["lang"], max_age=3600 * 24 * 365, samesite="lax")
     return resp
@@ -376,11 +413,109 @@ def made_to_fit(request: Request):
     return render(request, "made_to_fit.html", n=n)
 
 
+MonthPath = Annotated[str, PathParam(pattern=r"^20\d\d-(0[1-9]|1[0-2])$")]
+KeyPath = Annotated[str, PathParam(pattern=r"^[A-Z]\d\d-[a-z0-9-]{1,40}$")]
+
+
+def back(request: Request, default: str) -> RedirectResponse:
+    """After a button: return to the page it was on, when that page is ours."""
+    ref = request.headers.get("referer") or ""
+    here = str(request.base_url).rstrip("/")
+    return RedirectResponse(ref[len(here):] if ref.startswith(here + "/") else default, status_code=303)
+
+
+@app.get("/finding/{key}", response_class=HTMLResponse, include_in_schema=False)
+def finding_page(request: Request, key: KeyPath):
+    if (r := need_data(request)):
+        return r
+    fs = views.findings(key=key)
+    if not fs:
+        raise HTTPException(404)
+    f = fs[0]
+    letter = next((g for g in work.chase() if g["trdr"] == f["trdr"]), None) if f["rule"] in work.CHASE else None
+    return render(request, "finding.html", f=f, entry=next(iter(work.entries(key=key)), None), letter=letter,
+                  deadline=work.vat_deadline(str(f["ref_date"])[:7]) if f["ref_date"] and f["area"] in ("sales", "purchases", "vat") else None)
+
+
+@app.post("/finding/{key}", include_in_schema=False)
+def finding_decide(request: Request, key: KeyPath, status: str = Form("open"), assignee: str = Form(""), note: str = Form("")):
+    if not views.findings(key=key):
+        raise HTTPException(404)
+    work.set_state(key, status, assignee, note)
+    return RedirectResponse(f"/finding/{key}", status_code=303)
+
+
+@app.get("/month/{month}", response_class=HTMLResponse, include_in_schema=False)
+def month_page(request: Request, month: MonthPath):
+    if (r := need_data(request)):
+        return r
+    return render(request, "month.html", m=work.month_file(month), months=[r["month"] for r in views.vat(12)])
+
+
+@app.get("/chase", response_class=HTMLResponse, include_in_schema=False)
+def chase_page(request: Request):
+    if (r := need_data(request)):
+        return r
+    return render(request, "chase.html", groups=work.chase())
+
+
+@app.get("/entries", response_class=HTMLResponse, include_in_schema=False)
+def entries_page(request: Request):
+    if (r := need_data(request)):
+        return r
+    return render(request, "entries.html", rows=work.entries())
+
+
+@app.post("/entries/approve", include_in_schema=False)
+def entries_approve(request: Request, key: str = Form("")):
+    """One entry, or with no key every complete one that nobody has decided yet."""
+    for e in work.entries(key=key or None):
+        if e["complete"] and (key or e["status"] == "open"):
+            work.set_state(e["key"], "approved", e["assignee"], e["note"])
+    return back(request, "/entries")
+
+
+@app.get("/deliveries", response_class=HTMLResponse, include_in_schema=False)
+def deliveries_page(request: Request):
+    if (r := need_data(request)):
+        return r
+    return render(request, "deliveries.html", d=work.deliveries(), issues=views.findings(area="delivery"))
+
+
+@app.get("/partner/{trdr}/statement.csv", include_in_schema=False)
+def statement_sample(trdr: Id):
+    if not views.partner(trdr):
+        raise HTTPException(404)
+    return Response("\ufeff" + work.sample_statement(trdr, LANG.get()), media_type="text/csv; charset=utf-8",
+                    headers={"Content-Disposition": f"attachment; filename=statement-{trdr}.csv"})
+
+
+@app.post("/partner/{trdr}/statement", response_class=HTMLResponse, include_in_schema=False)
+async def statement_compare(request: Request, trdr: Id, file: UploadFile | None = File(None), sample: str = Form("")):
+    t = views.partner(trdr)
+    if not t or t["role"] != "supplier":
+        raise HTTPException(404)
+    data = work.sample_statement(trdr, LANG.get()).encode() if sample else await file.read(2_000_001) if file else b""
+    try:
+        res = work.compare_statement(trdr, work.parse_statement(data))
+    except work.StatementError as e:
+        why = {"too large": _("The file is larger than 2 MB."), "encoding": _("The file is not text. Save the statement as CSV."),
+               "columns": _("No date and amount columns found. The first row must name them."),
+               "empty": _("No statement lines found in the file.")}[str(e)]
+        return render(request, "statement.html", status_code=400, t=t, res=None, error=why)
+    return render(request, "statement.html", t=t, res=res, error=None)
+
+
+@app.get("/clients", response_class=HTMLResponse, include_in_schema=False)
+def clients_page(request: Request):
+    return render(request, "clients.html", rows=work.clients(), current=db.current_client())
+
+
 @app.post("/run", include_in_schema=False)
 def rerun(request: Request):
     from ..domain.recon import run
     run()
-    return RedirectResponse(request.headers.get("referer") or "/", status_code=303)
+    return back(request, "/")
 
 
 @app.post("/new-data", include_in_schema=False)
@@ -390,6 +525,7 @@ def new_data(request: Request, seed: int | None = Form(None)):
     from ..domain.recon import run
     from ..synth.generate import generate
     with db.write():  # the new books and their findings appear together
-        generate(seed=seed if seed is not None else random.randint(1, 10_000_000))
+        from ..synth import catalog
+        generate(seed=seed if seed is not None else random.randint(1, 10_000_000), **catalog.client(db.current_client()))
         run()
     return RedirectResponse("/", status_code=303)

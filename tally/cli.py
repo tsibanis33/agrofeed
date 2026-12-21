@@ -9,20 +9,32 @@ import sys
 def cmd_seed(args):
     from .synth.generate import generate
 
-    st = generate(seed=args.seed)
-    print(f"seeded the ERP copy: {st['customers']} customers, {st['suppliers']} suppliers, {st['documents']} documents "
-          f"({st['lines']} lines); myDATA: {st['mydata']} documents; bank: {st['bank_lines']} statement lines; "
-          f"{st['planted']} mistakes planted")
+    from . import db
+    from .config import settings
+    from .synth import catalog
+
+    for cid in db.client_ids():
+        with db.client(cid):
+            seed = (args.seed if args.seed is not None else settings.seed) + int(cid) - 1
+            st = generate(seed=seed, **catalog.client(cid))
+            print(f"client {cid}: seeded the ERP copy: {st['customers']} customers, {st['suppliers']} suppliers, {st['documents']} documents "
+                  f"({st['lines']} lines); myDATA: {st['mydata']} documents; bank: {st['bank_lines']} statement lines; "
+                  f"{st['planted']} mistakes planted")
     if not args.no_run:
         cmd_run(args)
 
 
 def cmd_run(_args):
+    from . import db
     from .domain.recon import run
 
-    out = run()
-    print(f"reconciled: {out['matched_mydata']} documents matched to myDATA, {out['matched_bank']} bank lines matched, "
-          f"{out['findings']} findings; planted mistakes found: {out['planted_found']} of {out['planted']}")
+    for cid in db.client_ids():
+        with db.client(cid):
+            if not db.has_data():
+                continue
+            out = run()
+            print(f"client {cid}: reconciled: {out['matched_mydata']} documents matched to myDATA, {out['matched_bank']} bank lines matched, "
+                  f"{out['findings']} findings; planted mistakes found: {out['planted_found']} of {out['planted']}")
 
 
 def cmd_serve(args):

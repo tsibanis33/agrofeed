@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "partials/macros.html" import info, finding_rows, rules_tags with context %}
+{% from "partials/macros.html" import info, term, th, finding_rows, rules_tags with context %}
 {% block title %}{{ _('Bank') }}{% endblock %}
 {% block content %}
 <div class="page-head">
@@ -13,22 +13,22 @@
   </form>
 </div>
 <div class="figures">
-  {% for a in accounts %}<div class="figure"><div class="v">{{ a.balance|money }}</div><div class="k"><span class="about" tabindex="0" data-tip="{{ a.iban }}&#10;{{ a.lines }} {{ _('lines') }}">{{ a.name }}</span></div></div>{% endfor %}
+  {% for a in accounts %}<div class="figure"><div class="v">{{ a.balance|money }}</div><div class="k"><span class="about" tabindex="0" data-tip="{{ tip('account_balance') }}&#10;&#10;{{ tape([(_('Opening balance'), a.opening_balance), (_('Money in'), a.money_in), (_('Money out'), -a.money_out)], a.balance) }}&#10;&#10;{{ a.iban }}, {{ a.lines }} {{ _('lines') }}">{{ a.name }}</span></div></div>{% endfor %}
 </div>
 {% if issues and not (q or account or month) %}
-<div class="panel"><div class="panel-head"><h2>{{ _('Not explained by the books') }} <span class="muted">{{ issues|length }}</span></h2></div>{{ finding_rows(issues, false) }}</div>
+<div class="panel"><div class="panel-head"><h2>{{ term(_('Not explained by the books'), 'bank_issues') }} <span class="muted">{{ issues|length }}</span></h2></div>{{ finding_rows(issues, false) }}</div>
 {% endif %}
 <div class="panel">
   <div class="panel-head">
     <nav class="tabs">
-      {% for k, l in [(None, _('All')), ('issues', _('With a finding')), ('matched', _('Matched'))] %}
-        <a href="{{ prefix }}/bank{{ qs(request, status=k) }}" {% if (status or None) == k %}aria-current="page"{% endif %}>{{ l }}</a>
+      {% for k, l, t in [(None, _('All'), 'tab_all'), ('issues', _('With a finding'), 'tab_issues'), ('matched', _('Matched'), 'tab_matched')] %}
+        <a href="{{ prefix }}/bank{{ qs(request, status=k) }}" {% if (status or None) == k %}aria-current="page"{% endif %} data-tip="{{ tip(t) }}">{{ l }}</a>
       {% endfor %}
     </nav>
   </div>
   {% if rows %}
   <div class="table-wrap" tabindex="0"><table>
-    <thead><tr><th>{{ _('Date') }}</th><th>{{ _('Account') }}</th><th>{{ _('Description') }}</th><th class="num">{{ _('Amount') }}</th><th>{{ _('Matched to') }}</th><th>{{ _('Findings') }}</th></tr></thead>
+    <thead><tr>{{ th(_('Date'), 'bank_date') }}{{ th(_('Account'), 'bank_account') }}{{ th(_('Description'), 'bank_desc') }}{{ th(_('Amount'), 'bank_amount', true) }}{{ th(_('Matched to'), 'bank_match') }}{{ th(_('Findings'), 'col_rules') }}</tr></thead>
     <tbody>
     {% for r in rows %}
       <tr id="t{{ r.id }}" {% if r.rules %}class="is-blocked"{% endif %}>

@@ -8,7 +8,10 @@
     <li>{{ _('The ERP tables follow the shape of the client\'s ERP (documents, lines, traders, items, settlements). Column names and document series are confirmed on the real copy.') }}</li>
     <li>{{ _('The myDATA lists are simulated in the shape the tax authority returns them. In production they are downloaded with the company\'s own credentials.') }}</li>
     <li>{{ _('Bank statements are simulated as camt.053 lines. Fees, cheque deposits and own transfers follow common Greek bank practice.') }}</li>
-    <li>{{ _('Feeds are sold at 13 % VAT; premixes, packaging and services at 24 %; electricity at 6 %. Intra-EU soybean meal is bought with reverse charge at 13 %.') }}</li>
+    <li>{{ _('Feeds, feed maize, bran, oilseed meals and premixes carry 6 % VAT; other cereals and oils 13 %; packaging, minerals and services 24 %. Intra-EU soybean meal is bought with reverse charge at 6 %. The rates sit on the items.') }}</li>
+    <li>{{ _('The company is above €1m of revenue, so its invoices go out through an e-invoicing provider since 2 March 2026; from 4 May 2026 one sent straight from the ERP counts as not issued.') }}</li>
+    <li>{{ _('Customers confirm the quantities they receive since 1 November 2026, ahead of the obligation of 1 January 2027. How each invoice was issued and what was received are read from myDATA at installation.') }}</li>
+    <li>{{ _('The further companies are samples of the same trade, each in its own database.') }}</li>
     <li>{{ _('Monthly VAT return (double-entry books). The VAT figures here are an indication, not the return.') }}</li>
     <li>{{ _('Matching tolerances (date window, amount, fee kept by the payer\'s bank) and the cash limit are settings, not code.') }}</li>
     <li>{{ _('The data date is fixed so that the demo tells the same story every time; “New data” gives another year with other mistakes.') }}</li>

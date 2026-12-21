@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% from "partials/macros.html" import info, term, th, figure, finding_rows, rules_tags with context %}
+{% block title %}{{ _('Delivery notes') }}{% endblock %}
+{% block content %}
+<div class="page-head"><h1>{{ _('Delivery notes') }}{{ info(tip('d_page')) }}</h1></div>
+<div class="figures">
+  {{ figure(d.notes, _('Delivery notes'), 'd_notes') }}
+  {{ figure(d.confirmed ~ ' / ' ~ d.notes, _('Receipt confirmed'), 'd_confirmed') }}
+  {{ figure(d.differing, _('With a difference'), 'd_differing', cls='t-error' if d.differing else '') }}
+  {{ figure(d.value|money, _('Value of the differences'), 'd_value') }}
+  {{ figure(d.not_invoiced, _('Not invoiced yet'), 'd_open') }}
+</div>
+{% if issues %}<div class="panel"><div class="panel-head"><h2>{{ term(_('Findings'), 'area_delivery') }}</h2><span class="muted">{{ issues|length }}</span></div>{{ finding_rows(issues) }}</div>{% endif %}
+<div class="panel">
+  <div class="panel-head"><h2>{{ term(_('Loaded, received, invoiced'), 'd_table') }}</h2></div>
+  {% if d.rows %}
+  <div class="table-wrap" tabindex="0"><table>
+    <thead><tr>{{ th(_('Date'), 'col_date') }}{{ th(_('Delivery note'), 'd_note') }}{{ th(_('Customer'), 'col_partner') }}{{ th(_('Item'), 'line_item') }}{{ th(_('Loaded'), 'd_loaded', true) }}{{ th(_('Received'), 'd_received', true) }}{{ th(_('Difference'), 'd_diff', true) }}{{ th(_('Invoice'), 'd_invoice') }}{{ th(_('Findings'), 'col_rules') }}</tr></thead>
+    <tbody>{% for r in d.rows %}
+      <tr {% if r.diff %}class="is-blocked"{% endif %}>
+        <td>{{ r.TRNDATE|dt }}</td><td><a href="{{ prefix }}/doc/{{ r.FINDOC }}">{{ r.FINCODE }}</a></td>
+        <td class="cut"><a href="{{ prefix }}/partner/{{ r.TRDR }}">{{ r.trader }}</a></td>
+        <td class="cut">{{ r.NAME if lang == 'el' else (r.NAME_EN or r.NAME) }}</td>
+        <td class="num">{{ r.QTY1|qty }} {{ r.MTRUNIT }}</td>
+        <td class="num">{% if r.received is not none %}<span class="about" tabindex="0" data-tip="{{ r.received_on|dt }}">{{ r.received|qty }} {{ r.MTRUNIT }}</span>{% endif %}</td>
+        <td class="num t-error">{% if r.diff %}<span class="about" tabindex="0" data-tip="{{ r.diff|qty }} {{ r.MTRUNIT }} × {{ r.PRICE|money }} = {{ (r.diff * r.PRICE)|money }}">{{ r.diff|qty }} {{ r.MTRUNIT }}</span>{% endif %}</td>
+        <td>{% if r.FINDOCS %}<a href="{{ prefix }}/doc/{{ r.FINDOCS }}">{{ r.invoice }}</a>{% endif %}</td>
+        <td>{{ rules_tags(r.rules) }}</td>
+      </tr>
+    {% endfor %}</tbody>
+  </table></div>
+  {% else %}<div class="empty">{{ _('Nothing found here.') }}</div>{% endif %}
+</div>
+{% endblock %}

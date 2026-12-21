@@ -31,7 +31,7 @@
 html { -webkit-text-size-adjust: 100%; accent-color: var(--green); scrollbar-color: #b9c1c3 transparent; }
 body { margin: 0; background: var(--surface); color: var(--ink); font: var(--fs-1)/1.45 var(--font); font-variant-numeric: tabular-nums; }
 a { color: var(--green); text-decoration: none; text-underline-offset: 2px; }
-a:hover, p a, .page-head .sub a, .foot a:hover { text-decoration: underline; }
+a:hover, p a, a.u, .page-head .sub a, .foot a:hover { text-decoration: underline; }
 :focus-visible { outline: 2px solid var(--green); outline-offset: 1px; }
 h1, h2 { margin: 0; font-weight: 600; text-wrap: balance; }
 h1 { font-size: var(--fs-3); line-height: 1.25; }
@@ -127,6 +127,17 @@ input::placeholder { color: var(--ink-2); opacity: 1; }
 .filters select { max-width: 17em; }
 .btn { display: inline-block; font: inherit; padding: 5px 12px; border: 1px solid var(--rule); color: var(--ink); background: var(--panel); border-radius: var(--radius); cursor: pointer; }
 .btn:hover { border-color: var(--green); text-decoration: none; }
+
+/* forms and letters */
+.stack { display: grid; gap: 10px; max-width: 34em; }
+.stack label { display: grid; gap: 3px; color: var(--ink-2); font-size: var(--fs-0); }
+.stack input, .stack select, .stack textarea { font: inherit; font-size: var(--fs-1); color: var(--ink); padding: 5px 8px; border: 1px solid var(--rule); border-radius: var(--radius); background: var(--panel); width: 100%; }
+button.link { font: inherit; padding: 0; border: 0; background: none; color: var(--green-ink); cursor: pointer; }
+button.link:hover { text-decoration: underline; }
+pre.letter { margin: 0; font: inherit; white-space: pre-wrap; max-width: 75ch; }
+.acc { display: block; }
+.client { color: var(--ink-2); font-size: var(--fs-0); max-width: 22em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+input[type=file] { font: inherit; font-size: var(--fs-0); max-width: 15em; }
 
 /* details */
 dl.kv { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 5px 20px; margin: 0; }

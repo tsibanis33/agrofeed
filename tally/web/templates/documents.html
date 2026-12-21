@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "partials/macros.html" import info, rules_tags with context %}
+{% from "partials/macros.html" import info, th, rules_tags with context %}
 {% set is_sales = kind == 'sales' %}
 {% block title %}{{ _('Sales') if is_sales else _('Purchases') }}{% endblock %}
 {% block content %}
@@ -10,19 +10,20 @@
     <input type="text" name="q" value="{{ q or '' }}" aria-label="{{ _('Name, number, tax number, MARK') }}" placeholder="{{ _('Name, number, tax number, MARK') }}" size="26">
     <select name="month" aria-label="{{ _('Month') }}" onchange="this.form.submit()"><option value="">{{ _('All months') }}</option>{% for m in months %}<option value="{{ m }}" {% if m == month %}selected{% endif %}>{{ m|month }}</option>{% endfor %}</select>
     <button class="btn" type="submit">{{ _('Search') }}</button>
+    {% if is_sales %}<a class="btn" href="{{ prefix }}/deliveries" data-tip="{{ tip('d_page') }}">{{ _('Delivery notes') }}</a>{% else %}<a class="btn" href="{{ prefix }}/chase" data-tip="{{ tip('c_page') }}">{{ _('Suppliers to write to') }}</a>{% endif %}
   </form>
 </div>
 <div class="panel">
   <div class="panel-head">
     <nav class="tabs">
-      {% for k, l, n in [(None, _('All'), counts.n), ('issues', _('With a finding'), counts.issues), ('nomark', _('Not in myDATA'), counts.nomark), ('open', _('Unpaid'), counts.open)] %}
-        <a href="{{ prefix }}/{{ kind }}{{ qs(request, status=k) }}" {% if (status or None) == k %}aria-current="page"{% endif %}>{{ l }}{% if not q and not month %} <span class="n">{{ n|num(0) }}</span>{% endif %}</a>
+      {% for k, l, n, t in [(None, _('All'), counts.n, 'tab_all'), ('issues', _('With a finding'), counts.issues, 'tab_issues'), ('nomark', _('Not in myDATA'), counts.nomark, 'tab_nomark'), ('open', _('Unpaid'), counts.open, 'tab_open')] %}
+        <a href="{{ prefix }}/{{ kind }}{{ qs(request, status=k) }}" {% if (status or None) == k %}aria-current="page"{% endif %} data-tip="{{ tip(t) }}">{{ l }}{% if not q and not month %} <span class="n">{{ n|num(0) }}</span>{% endif %}</a>
       {% endfor %}
     </nav>
   </div>
   {% if rows %}
   <div class="table-wrap" tabindex="0"><table>
-    <thead><tr><th>{{ _('Date') }}</th><th>{{ _('Document') }}</th><th>{{ _('Customer') if is_sales else _('Supplier') }}</th>{% if not is_sales %}<th>{{ _('Their number') }}</th>{% endif %}<th class="num">{{ _('Net') }}</th><th class="num">{{ _('VAT') }}</th><th class="num">{{ _('Total') }}</th><th>myDATA</th><th class="num">{{ _('Open') }}</th><th>{{ _('Findings') }}</th></tr></thead>
+    <thead><tr>{{ th(_('Date'), 'col_date') }}{{ th(_('Document'), 'col_doc') }}{{ th(_('Customer') if is_sales else _('Supplier'), 'col_doc_partner') }}{% if not is_sales %}{{ th(_('Their number'), 'col_supinv') }}{% endif %}{{ th(_('Net'), 'col_net', true) }}{{ th(_('VAT'), 'col_vat', true) }}{{ th(_('Total'), 'col_total', true) }}{{ th('myDATA', 'col_mydata') }}{{ th(_('Open'), 'col_open', true) }}{{ th(_('Findings'), 'col_rules') }}</tr></thead>
     <tbody>
     {% for r in rows %}
       <tr {% if 'high' in severities(r.rules) %}class="is-blocked"{% endif %}>

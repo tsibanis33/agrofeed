@@ -414,7 +414,7 @@ def run_sql(query: str, limit: int = 200) -> str:
     anything that would write is refused by the database itself."""
     q = query.strip().rstrip(";")
     limit = max(1, min(limit, 2000))
-    raw = db.engine.raw_connection()
+    raw = db.current_engine().raw_connection()
     try:
         conn = raw.driver_connection
         stop = time.monotonic() + SQL_SECONDS

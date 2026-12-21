@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% from "partials/macros.html" import info, term, th with context %}
+{% block title %}{{ _('Companies') }}{% endblock %}
+{% block content %}
+<div class="page-head"><h1>{{ _('Companies') }}{{ info(tip('cl_page')) }}</h1></div>
+<div class="panel">
+  <div class="table-wrap" tabindex="0"><table>
+    <thead><tr>{{ th(_('Company'), 'cl_company') }}{{ th(_('Findings'), 'col_cases', true) }}{{ th(_('Serious'), 'cl_high', true) }}{{ th(_('VAT at risk'), 'vat_at_risk', true) }}{{ th(_('VAT return'), 'cl_month') }}{{ th(_('Days'), 'cl_days', true) }}{{ th(_('Suppliers to write to'), 'cl_chase', true) }}{{ th(_('Bank, not explained'), 'bank_unexplained', true) }}{{ th(_('Overdue'), 'overdue', true) }}</tr></thead>
+    <tbody>{% for r in rows %}
+      <tr {% if not r.ready and r.days_left < 7 %}class="is-blocked"{% endif %}>
+        <td class="cut"><a href="{{ prefix }}/?client={{ r.id }}" data-tip="{{ _('Tax number') }} {{ r.afm }} · {{ r.city }}" {% if r.id == current %}aria-current="true"{% endif %}>{{ r.name if lang == 'el' else r.name_en }}</a></td>
+        <td class="num"><a href="{{ prefix }}/findings?client={{ r.id }}">{{ r.findings }}</a></td><td class="num t-error">{{ r.high }}</td>
+        <td class="num">{{ r.vat_at_risk|money(0) }}</td>
+        <td><a href="{{ prefix }}/month/{{ r.month }}?client={{ r.id }}">{{ r.month|month }}</a> {% if r.ready %}<span class="sev ok">{{ _('ready to file') }}</span>{% else %}<span class="sev high" data-tip="{{ _('Difference') }}: {{ r.vat_diff|money }}">{{ r.blocking }} {{ _('to fix') }}</span>{% endif %}</td>
+        <td class="num">{{ r.days_left }}</td>
+        <td class="num">{% if r.chase %}<a href="{{ prefix }}/chase?client={{ r.id }}">{{ r.chase }}</a>{% endif %}</td>
+        <td class="num">{{ r.bank_unexplained|money(0) }}</td><td class="num">{{ r.overdue|money(0) }}</td>
+      </tr>
+    {% endfor %}</tbody>
+  </table></div>
+</div>
+{% endblock %}

@@ -42,8 +42,14 @@ def parse_amount(q: str) -> float | None:
 
 # ---- findings ----------------------------------------------------------------------------------------------------------
 def findings(area: str | None = None, rule: str | None = None, trdr: int | None = None, findoc: int | None = None,
-             bank_txn_id: int | None = None, limit: int | None = None, month: str | None = None) -> list[dict]:
+             bank_txn_id: int | None = None, limit: int | None = None, month: str | None = None, key: str | None = None,
+             rules: tuple[str, ...] = ()) -> list[dict]:
     where, p = ["1=1"], {}
+    if key:
+        where.append("f.key = :key")
+        p["key"] = key
+    if rules:
+        where.append("f.rule IN (" + ", ".join(f"'{r}'" for r in rules if r in RULES) + ")")
     if month:
         where.append("strftime('%Y-%m', f.ref_date) = :month")
         p["month"] = month
@@ -51,8 +57,10 @@ def findings(area: str | None = None, rule: str | None = None, trdr: int | None 
         if v:
             where.append(f"f.{k} = :{k}")
             p[k] = v
-    sql = f"""SELECT f.*, t.NAME AS trader, t.CODE AS trader_code, d.FINCODE AS fincode
+    sql = f"""SELECT f.*, t.NAME AS trader, t.CODE AS trader_code, d.FINCODE AS fincode,
+                     coalesce(s.status, 'open') AS status, s.assignee, s.note, s.updated
               FROM finding f LEFT JOIN TRDR t ON t.TRDR = f.trdr LEFT JOIN FINDOC d ON d.FINDOC = f.findoc
+              LEFT JOIN finding_state s ON s.key = f.key
               WHERE {' AND '.join(where)}
               ORDER BY CASE f.severity WHEN 'high' THEN 0 WHEN 'medium' THEN 1 ELSE 2 END, f.ref_date DESC, f.id"""
     if limit:
@@ -81,6 +89,11 @@ def by_area() -> dict[str, dict]:
 
 
 # ---- headline figures ----------------------------------------------------------------------------------------------------
+def company() -> dict:
+    return db.one("SELECT * FROM COMPANY") or dict(NAME=settings.company_name, NAME_EN=settings.company_name_en, AFM=settings.company_afm,
+                                                    CITY=settings.company_city)
+
+
 def kpis() -> dict:
     ao = as_of()
     k = {}
@@ -101,14 +114,19 @@ def kpis() -> dict:
     k["findings"] = db.scalar("SELECT count(*) FROM finding")
     k["findings_high"] = db.scalar("SELECT count(*) FROM finding WHERE severity='high'")
     k["vat_at_risk"] = db.scalar("SELECT round(sum(vat_at_risk), 2) FROM finding WHERE area IN ('sales','purchases')") or 0
+    for a in ("sales", "purchases"):
+        k[f"vat_at_risk_{a}"] = db.scalar("SELECT round(sum(vat_at_risk), 2) FROM finding WHERE area = :a", a=a) or 0
     k["bank_unexplained"] = db.scalar("SELECT round(sum(abs(amount)), 2) FROM finding WHERE area='bank'") or 0
     rec = receivables()
     k["receivables"] = round(sum(r["balance"] for r in rec), 2)
     k["overdue"] = round(sum(r["overdue"] for r in rec), 2)
     k["overdue_90"] = round(sum(r["b90"] for r in rec), 2)
+    for b in ("current", "b30", "b60"):  # the parts of the total, shown next to it
+        k[f"receivables_{b}"] = round(sum(r[b] for r in rec), 2)
     k["over_limit"] = sum(1 for r in rec if r["limit"] and r["balance"] > r["limit"])
     pay = payables()
     k["payables"] = round(sum(r["balance"] for r in pay), 2)
+    k["payables_overdue"] = round(sum(r["overdue"] for r in pay), 2)
     k["due_14"] = round(sum(r["due_14"] for r in pay), 2)
     k["cheques_portfolio"] = db.scalar("""SELECT round(sum(SUMAMNT), 2) FROM FINDOC
                                           WHERE CHEQUENO IS NOT NULL AND ISCANCEL = 0 AND CHEQUEDUE > :d""",
@@ -264,6 +282,7 @@ def partner(trdr: int) -> dict | None:
         d["kind"] = KIND[d["SOSOURCE"]]
     ytd = f"{as_of().year}-01-01"
     inv = [d for d in t["docs"] if d["SOSOURCE"] in (1351, 1251) and not d["ISCANCEL"]]
+    t["credits_ytd"] = round(sum(d["NETAMNT"] for d in inv if d["FPRMS"] in ("ΠΤΕ", "ΠΙΣ") and str(d["TRNDATE"]) >= ytd), 2)
     t["turnover_ytd"] = round(sum((-1 if d["FPRMS"] in ("ΠΤΕ", "ΠΙΣ") else 1) * d["NETAMNT"] for d in inv if str(d["TRNDATE"]) >= ytd), 2)
     t["balance"] = round(sum(d["open"] or 0 for d in inv if d["FPRMS"] not in ("ΠΤΕ", "ΠΙΣ")), 2)
     t["overdue"] = round(sum(d["open"] or 0 for d in inv if d["FPRMS"] not in ("ΠΤΕ", "ΠΙΣ") and d["DUEDATE"] and d_(d["DUEDATE"]) < as_of()), 2)
@@ -297,6 +316,8 @@ def find_traders(q: str, limit: int = 12) -> list[dict]:
 # ---- bank -----------------------------------------------------------------------------------------------------------------
 def bank_accounts() -> list[dict]:
     rows = db.q("""SELECT a.*, round(a.opening_balance + coalesce(sum(t.amount), 0), 2) AS balance, count(t.id) AS lines,
+                          round(coalesce(sum(CASE WHEN t.amount > 0 THEN t.amount END), 0), 2) AS money_in,
+                          round(coalesce(sum(CASE WHEN t.amount < 0 THEN -t.amount END), 0), 2) AS money_out,
                           max(t.booked_on) AS last_line,
                           sum(CASE WHEN t.id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM bank_match b WHERE b.bank_txn_id = t.id)
                                    AND NOT EXISTS (SELECT 1 FROM finding f WHERE f.bank_txn_id = t.id) THEN 1 ELSE 0 END) AS unexplained
@@ -388,7 +409,7 @@ def obligations() -> list[dict]:
                     state="issue" if abs(diff) > 1 or (vrow and abs(vrow["rc_diff"]) > 1) else "ok",
                     note_el=(f"Προς απόδοση {vrow['payable_books']:,.2f} € κατά τα βιβλία· διαφορά με myDATA {diff:,.2f} €".replace(",", "X").replace(".", ",").replace("X", ".")) if vrow else "",
                     note_en=(f"Payable €{vrow['payable_books']:,.2f} per the books; difference with myDATA €{diff:,.2f}") if vrow else "",
-                    link="/vat"))
+                    link=f"/month/{prev:%Y-%m}"))
     unclassified = db.scalar("SELECT count(*) FROM finding WHERE rule IN ('S06','P04')")
     out.append(dict(due=_last_working(ao.year, ao.month), el="Χαρακτηρισμοί εσόδων και εξόδων στο myDATA", en="Income and expense classifications in myDATA",
                     state="issue" if unclassified else "ok", note_el=f"{unclassified} παραστατικά χωρίς χαρακτηρισμό", note_en=f"{unclassified} documents not classified",

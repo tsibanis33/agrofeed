@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% from "partials/macros.html" import info, term, th, figure, finding_rows, rules_tags with context %}
+{% block title %}{{ m.month|month }}{% endblock %}
+{% block content %}
+{% set v = m.vat %}
+<div class="page-head">
+  <div>
+    <h1>{{ m.month|month }} {% if m.ready %}<span class="sev ok" data-tip="{{ tip('m_ready') }}">{{ _('ready to file') }}</span>{% else %}<span class="sev high" data-tip="{{ tip('m_blocked') }}">{{ _('not ready') }}</span>{% endif %}</h1>
+    <div class="sub">{{ _('VAT return') }}: {{ m.deadline|dt }}{% if m.days_left >= 0 %} · {{ m.days_left }} {{ _('days') }}{% else %} · {{ _('filed period; a change needs an amending return') }}{% endif %}</div>
+  </div>
+  <form class="filters" method="get" action="{{ prefix }}/month/{{ m.month }}" onsubmit="return false">
+    <select aria-label="{{ _('Month') }}" onchange="location.href='{{ prefix }}/month/' + this.value">{% for x in months|reverse %}<option value="{{ x }}" {% if x == m.month %}selected{% endif %}>{{ x|month }}</option>{% endfor %}</select>
+    <a class="btn" href="{{ prefix }}/api/v1/month/{{ m.month }}.csv?lang={{ lang }}" data-tip="{{ tip('m_file') }}">{{ _('Month file') }}</a>
+  </form>
+</div>
+<div class="figures">
+  {{ figure(v.payable_books|money, _('Payable') ~ ', ' ~ _('books'), 'vat_payable', tape([(_('Output VAT'), v.out_books), (_('Input VAT'), -v.in_books)], v.payable_books)) }}
+  {{ figure(v.payable_md|money, _('Payable') ~ ', myDATA', 'vat_payable_md', tape([(_('Output VAT'), v.out_md), (_('Input VAT'), -v.in_md)], v.payable_md)) }}
+  {{ figure(v.diff|money, _('Difference'), 'vat_diff', tape([(_('Payable') ~ ', ' ~ _('books'), v.payable_books), (_('Payable') ~ ', myDATA', -v.payable_md)], v.diff), cls='t-error' if v.diff|abs > 1 else '') }}
+  {{ figure(m.blocking|length, _('To fix before filing'), 'm_blocking', cls='t-error' if m.blocking else '') }}
+  {{ figure(m.closed ~ ' / ' ~ m.findings|length, _('Decided'), 'm_decided') }}
+</div>
+<div class="panel">
+  <div class="panel-head"><h2>{{ term(_('What makes the difference'), 'm_explain') }}</h2></div>
+  {% if m.rows %}
+  <div class="table-wrap" tabindex="0"><table>
+    <thead><tr>{{ th(_('Document'), 'm_doc') }}{{ th(_('Customer or supplier'), 'col_partner') }}{{ th(_('Side'), 'm_side') }}{{ th(_('VAT') ~ ', ' ~ _('books'), 'm_books', true) }}{{ th(_('VAT') ~ ', myDATA', 'm_mydata', true) }}{{ th(_('Effect'), 'm_effect', true) }}{{ th(_('Who acts'), 'col_owner') }}{{ th(_('Findings'), 'col_rules') }}</tr></thead>
+    <tbody>{% for r in m.rows %}
+      <tr><td>{% if r.findoc %}<a href="{{ prefix }}/doc/{{ r.findoc }}">{{ r.code }}</a>{% else %}<span class="about" tabindex="0" data-tip="MARK {{ r.mark }}">{{ r.code }}</span>{% endif %}</td>
+        <td class="cut">{% if r.trdr %}<a href="{{ prefix }}/partner/{{ r.trdr }}">{{ r.trader }}</a>{% else %}{{ r.trader or '' }}{% endif %}</td>
+        <td>{{ _('Output') if r.side == 'out' else _('Input') }}</td>
+        <td class="num">{{ r.books|money if r.books else '' }}</td><td class="num">{{ r.mydata|money if r.mydata else '' }}</td>
+        <td class="num">{{ r.effect|money }}</td><td>{{ owner_label(r.owner) }}</td>
+        <td>{{ rules_tags(r.rules|join(',')) }}{% if not r.rules and r.other_month %}<span class="muted">{{ _('another month in myDATA') }}</span>{% endif %}</td></tr>
+    {% endfor %}</tbody>
+    <tfoot><tr><td colspan="5">{{ _('Difference') }}</td><td class="num">{{ v.diff|money }}</td><td colspan="2"></td></tr></tfoot>
+  </table></div>
+  {% else %}<div class="empty">{{ _('Books and myDATA agree for this month.') }}</div>{% endif %}
+</div>
+{% if m.rc_rows %}
+<div class="panel">
+  <div class="panel-head"><h2>{{ term(_('Reverse charge'), 'vat_rc') }}</h2><span class="muted">{{ v.rc_diff|money }}</span></div>
+  <div class="table-wrap" tabindex="0"><table>
+    <thead><tr>{{ th(_('Document'), 'm_doc') }}{{ th(_('Supplier'), 'col_partner') }}{{ th(_('VAT') ~ ', ' ~ _('books'), 'm_books', true) }}{{ th(_('VAT') ~ ', myDATA', 'm_mydata', true) }}{{ th(_('Findings'), 'col_rules') }}</tr></thead>
+    <tbody>{% for r in m.rc_rows %}<tr><td>{% if r.findoc %}<a href="{{ prefix }}/doc/{{ r.findoc }}">{{ r.code }}</a>{% else %}{{ r.code }}{% endif %}</td><td class="cut">{{ r.trader or '' }}</td><td class="num">{{ r.books|money if r.books else '' }}</td><td class="num">{{ r.mydata|money if r.mydata else '' }}</td><td>{{ rules_tags(r.rules|join(',')) }}</td></tr>{% endfor %}</tbody>
+  </table></div>
+</div>
+{% endif %}
+<div class="panel"><div class="panel-head"><h2>{{ term(_('Findings of the month'), 'm_findings') }}</h2><span class="muted">{{ m.findings|length }}</span></div>{{ finding_rows(m.findings) }}</div>
+{% endblock %}

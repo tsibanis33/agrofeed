@@ -18,13 +18,14 @@
   <div class="topbar-inner">
     <a class="brand" href="{{ prefix }}/">Tally</a>
     <nav class="nav" aria-label="{{ _('Sections') }}">
-      {% for href, label in [('/', _('Today')), ('/sales', _('Sales')), ('/purchases', _('Purchases')), ('/bank', _('Bank')), ('/receivables', _('Receivables')), ('/vat', _('VAT')), ('/findings', _('Findings')), ('/overview', _('Overview')), ('/assistant', _('Assistant'))] %}
-        <a href="{{ prefix }}{{ href }}" {% if (href == '/' and path == '/') or (href != '/' and path.startswith(href)) %}aria-current="page"{% endif %}>{{ label }}</a>
+      {% for href, label, key in [('/', _('Today'), 'today'), ('/sales', _('Sales'), 'sales'), ('/purchases', _('Purchases'), 'purchases'), ('/bank', _('Bank'), 'bank'), ('/receivables', _('Receivables'), 'receivables'), ('/vat', _('VAT'), 'vat'), ('/findings', _('Findings'), 'findings'), ('/overview', _('Overview'), 'overview'), ('/assistant', _('Assistant'), 'assistant')] %}
+        <a href="{{ prefix }}{{ href }}" {% if (href == '/' and path == '/') or (href != '/' and path.startswith(href)) %}aria-current="page"{% endif %} data-tip="{{ tip('nav_' ~ key) }}">{{ label }}</a>
       {% endfor %}
     </nav>
+    {% if several %}<a class="client" href="{{ prefix }}/clients" data-tip="{{ tip('cl_switch') }}">{{ company }}</a>{% endif %}
     <div class="lang">
-      <a href="{{ qs(request, lang='el') }}" lang="el" aria-label="Ελληνικά" {% if lang == 'el' %}aria-current="true"{% endif %}>ΕΛ</a>
-      <a href="{{ qs(request, lang='en') }}" lang="en" aria-label="English" {% if lang == 'en' %}aria-current="true"{% endif %}>EN</a>
+      <a href="{{ qs(request, lang='el') }}" lang="el" aria-label="ΕΛ, Ελληνικά" {% if lang == 'el' %}aria-current="true"{% endif %}>ΕΛ</a>
+      <a href="{{ qs(request, lang='en') }}" lang="en" aria-label="EN, English" {% if lang == 'en' %}aria-current="true"{% endif %}>EN</a>
     </div>
   </div>
 </header>

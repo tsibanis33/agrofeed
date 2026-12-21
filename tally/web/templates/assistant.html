@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "partials/macros.html" import info with context %}
+{% from "partials/macros.html" import info, term with context %}
 {% block title %}{{ _('Assistant') }}{% endblock %}
 {% block content %}
 <div class="page-head"><h1>{{ _('Assistant') }}{{ info(_('The read-only tools an AI assistant uses on these data. Run one to see exactly what it receives.')) }}</h1></div>
@@ -15,8 +15,8 @@
 </div>
 <details class="panel"><summary>{{ _('Connect an assistant') }}</summary>
   <div class="panel-body"><dl class="kv">
-    <dt>{{ _('Network') }}</dt><dd><code>{{ mcp_url }}</code></dd>
-    <dt>{{ _('Desktop') }}</dt><dd><code>{"mcpServers": {"tally": {"command": "tally", "args": ["mcp"]}}}</code></dd>
+    <dt>{{ term(_('Network'), 'mcp_network') }}</dt><dd><code>{{ mcp_url }}</code></dd>
+    <dt>{{ term(_('Desktop'), 'mcp_desktop') }}</dt><dd><code>{"mcpServers": {"tally": {"command": "tally", "args": ["mcp"]}}}</code></dd>
   </dl></div>
 </details>
 <details class="panel"><summary>{{ _('Example questions') }}</summary>

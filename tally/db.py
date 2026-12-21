@@ -60,6 +60,50 @@ def use(eng: Engine) -> None:
     engine = eng
 
 
+# ---- more than one company ---------------------------------------------------------------------------------------------------
+# An accounting office looks after several companies: each has its own database, client "1" is the configured one and the
+# others sit next to it (tally.db, tally-2.db, ...). The pages choose with a cookie; everything below reads `current_engine`.
+_CLIENT: contextvars.ContextVar[str] = contextvars.ContextVar("tally_client", default="1")
+_ENGINES: dict[str, Engine] = {}
+
+
+def client_ids() -> list[str]:
+    url = settings.database_url
+    if not url.startswith("sqlite:///") or url.endswith(":memory:"):
+        return ["1"]
+    return [str(i) for i in range(1, settings.clients + 2)]
+
+
+def current_client() -> str:
+    return _CLIENT.get()
+
+
+def current_engine() -> Engine:
+    cid = _CLIENT.get()
+    if cid == "1":
+        return engine
+    if cid not in _ENGINES:
+        p = Path(settings.database_url[len("sqlite:///"):])
+        _ENGINES[cid] = make_engine(f"sqlite:///{p.with_name(f'{p.stem}-{cid}{p.suffix}')}")
+    return _ENGINES[cid]
+
+
+def set_client(cid: str | None) -> None:
+    """For the rest of this request. An unknown client is the first one."""
+    _CLIENT.set(cid if cid in client_ids() else "1")
+
+
+@contextlib.contextmanager
+def client(cid: str):
+    """Read or write another company's database for a moment, outside the page's own snapshot."""
+    tokens = (_CLIENT.set(cid if cid in client_ids() else "1"), _CURRENT.set(None), _SNAPSHOT.set(None))
+    try:
+        yield
+    finally:
+        for var, token in zip((_CLIENT, _CURRENT, _SNAPSHOT), tokens):
+            var.reset(token)
+
+
 # ---- transactions ---------------------------------------------------------------------------------------------------------
 # One rebuild at a time, in one transaction: pages keep reading the previous data until the new is complete.
 _WRITER = threading.RLock()
@@ -73,7 +117,7 @@ def write():
     if (outer := _CURRENT.get()) is not None:
         yield outer
         return
-    with _WRITER, engine.connect() as c:
+    with _WRITER, current_engine().connect() as c:
         if c.dialect.name == "sqlite":
             c.exec_driver_sql("BEGIN IMMEDIATE")
         token = _CURRENT.set(c)
@@ -95,7 +139,7 @@ class _Snapshot:
 
     def get(self) -> Connection:
         if self.conn is None:
-            self.conn = engine.connect()
+            self.conn = current_engine().connect()
             if self.conn.dialect.name == "sqlite":
                 self.conn.exec_driver_sql("BEGIN")
         return self.conn
@@ -125,7 +169,7 @@ def _reading():
     elif (s := _SNAPSHOT.get()) is not None:
         yield s.get()
     else:
-        with engine.connect() as c:
+        with current_engine().connect() as c:
             yield c
 
 

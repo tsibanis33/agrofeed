@@ -1,26 +1,26 @@
 {% extends "base.html" %}
-{% from "partials/macros.html" import info with context %}
+{% from "partials/macros.html" import info, term, th, figure with context %}
 {% block title %}{{ _('Receivables') }}{% endblock %}
 {% block content %}
 <div class="page-head">
   <h1>{{ _('Receivables and payables') }}{{ info(_('Open invoices including VAT, by due date. Cheques received count as paid until they come back.')) }}</h1>
 </div>
 <div class="figures">
-  <div class="figure"><div class="v">{{ k.receivables|kmoney }}</div><div class="k">{{ _('Receivables') }}</div></div>
-  <div class="figure"><div class="v t-error">{{ k.overdue|kmoney }}</div><div class="k">{{ _('Overdue') }}</div></div>
-  <div class="figure"><div class="v">{{ k.overdue_90|kmoney }}</div><div class="k">{{ _('Over 60 days late') }}</div></div>
-  <div class="figure"><div class="v">{{ k.cheques_portfolio|kmoney }}</div><div class="k">{{ _('Cheques held') }}</div></div>
-  <div class="figure"><div class="v">{{ k.payables|kmoney }}</div><div class="k">{{ _('Payables') }}</div></div>
-  <div class="figure"><div class="v">{{ k.due_14|kmoney }}</div><div class="k">{{ _('To pay in 14 days') }}</div></div>
+  {{ figure(k.receivables|kmoney, _('Receivables'), 'receivables', tape([(_('Not due'), k.receivables_current), (_('1–30 days late'), k.receivables_b30), (_('31–60 days late'), k.receivables_b60), (_('Over 60 days late'), k.overdue_90)], k.receivables)) }}
+  {{ figure(k.overdue|kmoney, _('Overdue'), 'overdue', tape([(_('1–30 days late'), k.receivables_b30), (_('31–60 days late'), k.receivables_b60), (_('Over 60 days late'), k.overdue_90)], k.overdue), cls='t-error') }}
+  {{ figure(k.overdue_90|kmoney, _('Over 60 days late'), 'over_60') }}
+  {{ figure(k.cheques_portfolio|kmoney, _('Cheques held'), 'cheques_held') }}
+  {{ figure(k.payables|kmoney, _('Payables'), 'payables', tape([(_('Overdue'), k.payables_overdue), (_('Not due'), k.payables - k.payables_overdue)], k.payables)) }}
+  {{ figure(k.due_14|kmoney, _('To pay in 14 days'), 'due_14', tape([(_('Overdue'), k.payables_overdue), (_('Next 14 days'), k.due_14 - k.payables_overdue)], k.due_14)) }}
 </div>
 <div class="panel">
   <div class="panel-head"><nav class="tabs">
-    <a href="{{ prefix }}/receivables?tab=customers" {% if tab == 'customers' %}aria-current="page"{% endif %}>{{ _('Customers') }} <span class="n">{{ rec|length }}</span></a>
-    <a href="{{ prefix }}/receivables?tab=suppliers" {% if tab == 'suppliers' %}aria-current="page"{% endif %}>{{ _('Suppliers') }} <span class="n">{{ pay|length }}</span></a>
+    <a href="{{ prefix }}/receivables?tab=customers" {% if tab == 'customers' %}aria-current="page"{% endif %} data-tip="{{ tip('tab_customers') }}">{{ _('Customers') }} <span class="n">{{ rec|length }}</span></a>
+    <a href="{{ prefix }}/receivables?tab=suppliers" {% if tab == 'suppliers' %}aria-current="page"{% endif %} data-tip="{{ tip('tab_suppliers') }}">{{ _('Suppliers') }} <span class="n">{{ pay|length }}</span></a>
   </nav></div>
   {% if tab == 'customers' %}
   <div class="table-wrap" tabindex="0"><table>
-    <thead><tr><th>{{ _('Customer') }}</th><th class="num">{{ _('Owes') }}</th><th class="num">{{ _('Not due') }}</th><th class="num">1–30</th><th class="num">31–60</th><th class="num">&gt; 60</th><th class="num">{{ _('Cheques held') }}</th><th class="num">{{ _('Credit limit') }}</th></tr></thead>
+    <thead><tr>{{ th(_('Customer'), 'col_customer') }}{{ th(_('Owes'), 'col_owes', true) }}{{ th(_('Not due'), 'col_not_due', true) }}{{ th('1–30', 'col_b30', true) }}{{ th('31–60', 'col_b60', true) }}{{ th('> 60', 'over_60', true) }}{{ th(_('Cheques held'), 'cheques_held', true) }}{{ th(_('Credit limit'), 'col_limit', true) }}</tr></thead>
     <tbody>
     {% for r in rec %}
       <tr {% if r.b90 > 0 %}class="is-blocked"{% endif %}>
@@ -28,14 +28,14 @@
         <td class="num">{{ r.balance|money }}</td><td class="num">{{ r.current|money if r.current else '' }}</td>
         <td class="num">{{ r.b30|money if r.b30 else '' }}</td><td class="num">{{ r.b60|money if r.b60 else '' }}</td><td class="num t-error">{{ r.b90|money if r.b90 else '' }}</td>
         <td class="num">{{ r.cheques|money if r.cheques else '' }}</td>
-        <td class="num {% if r.limit and r.balance > r.limit %}t-error{% endif %}">{{ r.limit|money(0) if r.limit else '' }}</td>
+        <td class="num {% if r.limit and r.balance > r.limit %}t-error{% endif %}">{% if r.limit %}<span class="about" tabindex="0" data-tip="{{ tape([(_('Credit limit'), r.limit), (_('Owes'), -r.balance)], r.limit - r.balance) }}">{{ r.limit|money(0) }}</span>{% endif %}</td>
       </tr>
     {% endfor %}
     </tbody>
   </table></div>
   {% else %}
   <div class="table-wrap" tabindex="0"><table>
-    <thead><tr><th>{{ _('Supplier') }}</th><th class="num">{{ _('Owed') }}</th><th class="num">{{ _('Overdue') }}</th><th class="num">{{ _('Next 7 days') }}</th><th class="num">{{ _('Next 14 days') }}</th><th class="num">15–30</th><th class="num">{{ _('Later') }}</th><th>{{ _('Next due') }}</th></tr></thead>
+    <thead><tr>{{ th(_('Supplier'), 'col_supplier') }}{{ th(_('Owed'), 'col_owed', true) }}{{ th(_('Overdue'), 'col_sup_overdue', true) }}{{ th(_('Next 7 days'), 'col_due_7', true) }}{{ th(_('To pay in 14 days'), 'col_due_14', true) }}{{ th('15–30', 'col_due_30', true) }}{{ th(_('Later'), 'col_later', true) }}{{ th(_('Next due'), 'col_next_due') }}</tr></thead>
     <tbody>
     {% for r in pay %}
       <tr><td class="cut"><a href="{{ prefix }}/partner/{{ r.trdr }}" data-tip="{{ r.code }} · {{ r.category }}{% if r.country != 'GR' %} · {{ r.country }}{% endif %}">{{ r.name }}</a></td>

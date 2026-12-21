@@ -21,7 +21,8 @@ class Rule:
 RULES: dict[str, Rule] = {r.code: r for r in [
     # --- sales against myDATA ---
     Rule("S01", "sales", "high", "Τιμολόγιο πώλησης χωρίς MARK", "Sales invoice without a MARK",
-         "Διορθώστε την αιτία (π.χ. ΑΦΜ πελάτη) και ξαναστείλτε στο myDATA.", "Fix the cause (e.g. the customer's tax number) and resend to myDATA.",
+         "Διορθώστε την αιτία (π.χ. ΑΦΜ πελάτη) και εκδώστε το ξανά μέσω του παρόχου ηλεκτρονικής τιμολόγησης.",
+         "Fix the cause (e.g. the customer's tax number) and issue it again through the e-invoicing provider.",
          "Κάθε παραστατικό εσόδων διαβιβάζεται στο myDATA (ν. 4308/2014, Α.1138/2020).",
          "Every income document is transmitted to myDATA (Law 4308/2014, decision A.1138/2020)."),
     Rule("S02", "sales", "high", "Ποσά διαφέρουν από το myDATA", "Amounts differ from myDATA",
@@ -49,6 +50,23 @@ RULES: dict[str, Rule] = {r.code: r for r in [
     Rule("S10", "sales", "high", "Ενεργό στα βιβλία, ακυρωμένο στο myDATA", "Live in the books, cancelled in myDATA",
          "Αν η πώληση ισχύει, εκδώστε και διαβιβάστε νέο παραστατικό· αλλιώς ακυρώστε το και στο ERP.",
          "If the sale stands, issue and transmit a new document; otherwise cancel it in the ERP too."),
+    Rule("S11", "sales", "high", "Τιμολόγιο εκτός παρόχου ηλεκτρονικής τιμολόγησης", "Invoice issued outside the e-invoicing provider",
+         "Εκδώστε το ξανά μέσω του παρόχου (ή του timologio) και ακυρώστε τη διαβίβαση από το ERP.",
+         "Issue it again through the provider (or timologio) and cancel what the ERP sent.",
+         "Υποχρεωτική ηλεκτρονική τιμολόγηση B2B· η έκδοση με άλλο τρόπο θεωρείται μη έκδοση, πρόστιμο 50 % του ΦΠΑ (Ε.2004/2026, ν. 5104/2024).",
+         "Mandatory B2B e-invoicing; issuing any other way counts as not issuing, fine 50 % of the VAT (E.2004/2026, Law 5104/2024)."),
+    # --- delivery notes: loaded, received, invoiced ---
+    Rule("D01", "delivery", "high", "Ο πελάτης παρέλαβε άλλη ποσότητα", "The customer received another quantity",
+         "Αν έχει τιμολογηθεί, εκδώστε πιστωτικό για τη διαφορά· αλλιώς τιμολογήστε την ποσότητα που παραλήφθηκε.",
+         "If it is invoiced, issue a credit note for the difference; otherwise invoice the quantity received.",
+         "Η παραλαβή και οι ποσοτικές διαφορές καταγράφονται ψηφιακά, υποχρεωτικά από 1.1.2027 (Α.1123/2024, όπως ισχύει).",
+         "Receipt and quantity differences are recorded digitally, mandatory from 1.1.2027 (decision A.1123/2024, as amended)."),
+    Rule("D02", "delivery", "high", "Τιμολογήθηκε άλλη ποσότητα από των δελτίων", "Invoiced quantity differs from the delivery notes",
+         "Συγκρίνετε με τα δελτία· διορθώστε με πιστωτικό ή συμπληρωματικό τιμολόγιο.",
+         "Compare with the notes; correct with a credit note or an additional invoice."),
+    Rule("D03", "delivery", "low", "Δελτίο χωρίς επιβεβαίωση παραλαβής", "Delivery note with no receipt confirmed",
+         "Ζητήστε από τον πελάτη να επιβεβαιώσει την παραλαβή.", "Ask the customer to confirm the receipt.",
+         "Υποχρεωτικό από 1.1.2027.", "Mandatory from 1.1.2027."),
     # --- purchases against myDATA ---
     Rule("P01", "purchases", "high", "Τιμολόγιο αγοράς στο myDATA, όχι στα βιβλία", "Purchase invoice in myDATA, not in the books",
          "Ζητήστε το τιμολόγιο και καταχωρήστε το· αλλιώς χάνεται ο ΦΠΑ εισροών και η ΑΑΔΕ βλέπει απόκλιση.",
@@ -104,7 +122,16 @@ RULES: dict[str, Rule] = {r.code: r for r in [
 AREAS = {
     "sales": ("Πωλήσεις · myDATA", "Sales · myDATA"),
     "purchases": ("Αγορές · myDATA", "Purchases · myDATA"),
+    "delivery": ("Διακίνηση", "Deliveries"),
     "bank": ("Τράπεζα", "Bank"),
     "compliance": ("Κανονιστικοί έλεγχοι", "Compliance"),
     "vat": ("ΦΠΑ", "VAT"),
 }
+
+# who has to move for a finding to close: the company's own accounts office unless named here
+OWNER = {"P02": "supplier", "P03": "supplier", "D03": "customer", "C03": "customer"}
+OWNERS = {"us": ("Λογιστήριο", "Accounts office"), "supplier": ("Προμηθευτής", "Supplier"), "customer": ("Πελάτης", "Customer")}
+
+
+def owner(rule: str) -> str:
+    return OWNER.get(rule, "us")

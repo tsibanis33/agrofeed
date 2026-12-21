@@ -1,38 +1,40 @@
 {% extends "base.html" %}
-{% from "partials/macros.html" import info with context %}
+{% from "partials/macros.html" import info, term, th, figure with context %}
 {% block title %}{{ _('Overview') }}{% endblock %}
 {% block content %}
 {% set k = ov.k %}
 <div class="page-head"><h1>{{ _('Overview') }}</h1></div>
 <div class="figures">
-  <div class="figure"><div class="v">{{ k.vat_at_risk|kmoney }}</div><div class="k">{{ _('VAT at risk') }}</div></div>
-  <div class="figure"><div class="v">{{ k.bank_unexplained|kmoney }}</div><div class="k">{{ _('Bank, not explained') }}</div></div>
-  <div class="figure"><div class="v">{{ (ov.unbooked_in.eur or 0)|kmoney }}</div><div class="k">{{ _('Received, not booked') }}</div></div>
-  <div class="figure"><div class="v">{{ ov.dup|kmoney }}</div><div class="k">{{ _('Paid or booked twice') }}</div></div>
-  <div class="figure"><div class="v">{{ (ov.auto_share * 100)|num(1) }}%</div><div class="k">{{ _('Matched automatically') }}</div></div>
+  {{ figure(k.vat_at_risk|kmoney, _('VAT at risk'), 'vat_at_risk', tape([(_('Sales'), k.vat_at_risk_sales), (_('Purchases'), k.vat_at_risk_purchases)], k.vat_at_risk)) }}
+  {{ figure(k.bank_unexplained|kmoney, _('Bank, not explained'), 'bank_unexplained') }}
+  {{ figure((ov.unbooked_in.eur or 0)|kmoney, _('Received, not booked'), 'unbooked_in') }}
+  {{ figure(ov.dup|kmoney, _('Paid or booked twice'), 'paid_twice') }}
+  {% set matched %}{{ _('Bank lines') }}: {{ k.bank_matched|num(0) }} / {{ k.bank_lines|num(0) }}
+{{ _('Documents against myDATA') }}: {{ k.mydata_matched|num(0) }} / {{ k.docs_all|num(0) }}{% endset %}
+  {{ figure((ov.auto_share * 100)|num(1) ~ '%', _('Matched automatically'), 'auto_share', matched) }}
 </div>
 <div class="two-col">
   <div class="panel">
-    <div class="panel-head"><h2>{{ _('Findings') }}</h2></div>
+    <div class="panel-head"><h2>{{ term(_('Findings'), 'findings_all') }}</h2></div>
     <div class="table-wrap" tabindex="0"><table>
-      <thead><tr><th>{{ _('Area') }}</th><th class="num">{{ _('Cases') }}</th><th class="num">{{ _('Amount') }}</th><th class="num">{{ _('VAT at risk') }}</th></tr></thead>
-      <tbody>{% for c in ov.cats %}<tr><td><a href="{{ prefix }}/findings?area={{ c.area }}" data-tip="{{ c.el if lang == 'el' else c.en }}">{{ loc(AREAS[c.area], '') }}</a></td><td class="num">{{ c.n }}</td><td class="num">{{ c.eur|money(0) }}</td><td class="num">{{ c.vat|money(0) if c.vat else '' }}</td></tr>{% endfor %}</tbody>
+      <thead><tr>{{ th(_('Area'), 'col_area') }}{{ th(_('Cases'), 'col_cases', true) }}{{ th(_('Amount'), 'col_area_amount', true) }}{{ th(_('VAT at risk'), 'col_area_vat', true) }}</tr></thead>
+      <tbody>{% for c in ov.cats %}<tr><td><a href="{{ prefix }}/findings?area={{ c.area }}" data-tip="{{ tip('area_' ~ c.area) }}">{{ loc(AREAS[c.area], '') }}</a></td><td class="num">{{ c.n }}</td><td class="num">{{ c.eur|money(0) }}</td><td class="num">{{ c.vat|money(0) if c.vat else '' }}</td></tr>{% endfor %}</tbody>
     </table></div>
   </div>
   <div class="panel">
     <div class="panel-head"><h2>{{ _('Hours a month') }}{{ info(_('Estimate: this company\'s volume over the last 12 months times typical minutes per task. The minutes are settings (TALLY_MINUTES_…).')) }}</h2></div>
     <div class="table-wrap" tabindex="0"><table>
-      <thead><tr><th>{{ _('Task') }}</th><th class="num">{{ _('Volume') }}</th><th class="num">{{ _('By hand') }}</th><th class="num">Tally</th></tr></thead>
+      <thead><tr>{{ th(_('Task'), 'col_task') }}{{ th(_('Volume'), 'col_volume', true) }}{{ th(_('By hand'), 'col_by_hand', true) }}{{ th('Tally', 'col_tally', true) }}</tr></thead>
       <tbody>
       {% set labels = {'bank': _('Bank lines'), 'mydata': _('Documents against myDATA'), 'vat': _('VAT return'), 'chase': _('Chasing differences')} %}
-      {% for r in ov.rows %}<tr><td>{{ labels[r.key] }}</td><td class="num">{{ r.volume|num(0) }}</td><td class="num">{{ r.hours_hand|num(1) }}</td><td class="num">{{ r.hours_auto|num(1) }}</td></tr>{% endfor %}
+      {% for r in ov.rows %}<tr><td>{{ labels[r.key] }}</td><td class="num">{{ r.volume|num(0) }}</td><td class="num"><span class="about" tabindex="0" data-tip="{{ r.volume|num(0) }} × {{ r.per_hand|num(1) }} {{ _('min') }} ÷ 60 = {{ r.hours_hand|num(1) }}">{{ r.hours_hand|num(1) }}</span></td><td class="num"><span class="about" tabindex="0" data-tip="{{ r.volume|num(0) }} × {{ r.per_auto|num(1) }} {{ _('min') }} ÷ 60 = {{ r.hours_auto|num(1) }}">{{ r.hours_auto|num(1) }}</span></td></tr>{% endfor %}
       </tbody>
       <tfoot><tr><td>{{ _('Total') }}</td><td></td><td class="num">{{ ov.hours_hand|num(1) }}</td><td class="num">{{ ov.hours_auto|num(1) }}</td></tr></tfoot>
     </table></div>
   </div>
 </div>
 <div class="panel">
-  <div class="panel-head"><h2>{{ _('Sales and purchases per month') }}{{ info(_('Before VAT, credit notes deducted.')) }}</h2><div class="legend"><span><i></i>{{ _('Sales') }}</span><span><i class="second"></i>{{ _('Purchases') }}</span></div></div>
+  <div class="panel-head"><h2>{{ _('Sales and purchases per month') }}{{ info(tip('flows')) }}</h2><div class="legend"><span><i></i>{{ _('Sales') }}</span><span><i class="second"></i>{{ _('Purchases') }}</span></div></div>
   <div class="panel-body bars">
     {% set mx = [flows|map(attribute='sales')|max, flows|map(attribute='purchases')|max, 1]|max %}
     {% for m in flows %}

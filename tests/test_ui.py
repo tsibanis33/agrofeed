@@ -13,7 +13,7 @@ sync_api = pytest.importorskip("playwright.sync_api")
 
 PAGES = ["/", "/overview", "/sales", "/purchases", "/bank", "/receivables", "/receivables?tab=suppliers", "/vat", "/findings",
          "/findings?rule=S01", "/assistant?tool=daily_brief", "/how-it-works", "/assumptions", "/made-to-fit", "/search?q=Δούκας",
-         "/doc/1", "/partner/1"]
+         "/doc/1", "/partner/1", "/month/2026-11", "/chase", "/entries", "/deliveries", "/clients"]
 
 
 @pytest.fixture(scope="module")
