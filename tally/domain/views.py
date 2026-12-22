@@ -43,7 +43,7 @@ def parse_amount(q: str) -> float | None:
 # ---- findings ----------------------------------------------------------------------------------------------------------
 def findings(area: str | None = None, rule: str | None = None, trdr: int | None = None, findoc: int | None = None,
              bank_txn_id: int | None = None, limit: int | None = None, month: str | None = None, key: str | None = None,
-             rules: tuple[str, ...] = ()) -> list[dict]:
+             rules: tuple[str, ...] = (), status: str | None = None) -> list[dict]:
     where, p = ["1=1"], {}
     if key:
         where.append("f.key = :key")
@@ -53,6 +53,9 @@ def findings(area: str | None = None, rule: str | None = None, trdr: int | None 
     if month:
         where.append("strftime('%Y-%m', f.ref_date) = :month")
         p["month"] = month
+    if status:
+        where.append("coalesce(s.status, 'open') = :status")
+        p["status"] = status
     for k, v in (("area", area), ("rule", rule), ("trdr", trdr), ("findoc", findoc), ("bank_txn_id", bank_txn_id)):
         if v:
             where.append(f"f.{k} = :{k}")
@@ -311,6 +314,15 @@ def find_traders(q: str, limit: int = 12) -> list[dict]:
     scored = process.extract(q, {r["TRDR"]: db.fold(r["NAME"]) for r in rows}, scorer=fuzz.WRatio, limit=limit)
     by = {r["TRDR"]: r for r in rows}
     return [dict(by[k], score=round(s)) for _n, s, k in scored if s >= 60]
+
+
+def find_amount(amount: float, limit: int = 6) -> tuple[list[dict], list[dict]]:
+    """Documents and bank lines of exactly this amount, whatever the sign: what an accountant holding a figure asks."""
+    docs = db.q(f"""SELECT f.FINDOC, f.FINCODE, f.TRNDATE, f.SUMAMNT, t.NAME AS trader FROM FINDOC f LEFT JOIN TRDR t ON t.TRDR = f.TRDR
+                    WHERE abs(abs(f.SUMAMNT) - :a) < 0.005 ORDER BY f.TRNDATE DESC LIMIT {int(limit)}""", a=abs(amount))
+    lines = db.q(f"""SELECT id, booked_on, description, amount, account_id FROM bank_txn
+                     WHERE abs(abs(amount) - :a) < 0.005 ORDER BY booked_on DESC LIMIT {int(limit)}""", a=abs(amount))
+    return docs, lines
 
 
 # ---- bank -----------------------------------------------------------------------------------------------------------------

@@ -22,7 +22,8 @@ def _need_data() -> None:
 
 router = APIRouter(prefix="/api/v1", tags=["tally"], dependencies=[Depends(_need_data)])
 MAX_ID = 2**63 - 1  # what SQLite can hold
-Area = Literal["sales", "purchases", "bank", "compliance", "vat"]
+Area = Literal["sales", "purchases", "delivery", "bank", "compliance", "vat"]
+Status = Literal["open", "approved", "explained"]
 Month = Annotated[str | None, Query(pattern=r"^\d{4}-\d{2}$")]
 
 
@@ -158,7 +159,8 @@ def findings(area: Area | None = None, rule: str | None = None, month: Month = N
 
 
 @router.get("/findings.csv", summary="The findings as CSV, for Excel")
-def findings_csv(area: Area | None = None, rule: str | None = None, month: Month = None, lang: Literal["el", "en"] = "el"):
+def findings_csv(area: Area | None = None, rule: str | None = None, month: Month = None, status: Status | None = None,
+                 lang: Literal["el", "en"] = "el"):
     """Greek Excel splits columns at ";" and reads a decimal comma; English Excel "," and a decimal point."""
     def amount(v) -> str:
         return "" if v is None else f"{v:.2f}".replace(".", "," if lang == "el" else ".")
@@ -166,7 +168,7 @@ def findings_csv(area: Area | None = None, rule: str | None = None, month: Month
     buf = io.StringIO()
     w = csv.writer(buf, delimiter=";" if lang == "el" else ",")
     w.writerow(["rule", "severity", "date", "trader", "document", "amount", "vat_at_risk", "message", "action"])
-    for f in views.findings(area=area, rule=rule.upper() if rule else None, month=month):
+    for f in views.findings(area=area, rule=rule.upper() if rule else None, month=month, status=status):
         w.writerow([f["rule"], f["severity"], f["ref_date"], csv_text(f["trader"]), csv_text(f["fincode"]), amount(f["amount"]),
                     amount(f["vat_at_risk"]), csv_text(f[f"msg_{lang}"]), csv_text(f[f"action_{lang}"])])
     return StreamingResponse(iter(["﻿" + buf.getvalue()]), media_type="text/csv; charset=utf-8",

@@ -6,17 +6,17 @@ import math
 from contextlib import asynccontextmanager
 from datetime import date
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Literal
 from urllib.parse import urlencode
 
-from fastapi import FastAPI, File, Form, HTTPException, Request, Response, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, Query, Request, Response, UploadFile
 from fastapi import Path as PathParam
 from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
-from pydantic import BeforeValidator, Field
+from pydantic import BaseModel, BeforeValidator, Field
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from .. import db
@@ -235,13 +235,21 @@ templates.env.globals.update({"_": _, "loc": loc, "rule_title": rule_title, "RUL
 
 def render(request: Request, name: str, status_code: int = 200, **ctx):
     ctx.update(request=request, path=route_path(request), prefix=prefix_of(request), DEMO_MODE=settings.demo_mode, lang=LANG.get(),
-               company=company_name(), as_of=settings.as_of, several=len(db.client_ids()) > 1)
+               company=company_name(), as_of=settings.as_of, several=len(db.client_ids()) > 1, nav=nav_state())
     resp = templates.TemplateResponse(request, name, ctx, status_code=status_code)
     if request.query_params.get("client") in db.client_ids():
         resp.set_cookie("client", request.query_params["client"], max_age=3600 * 24 * 365, samesite="lax")
     if request.query_params.get("lang") in ("el", "en"):
         resp.set_cookie("lang", request.query_params["lang"], max_age=3600 * 24 * 365, samesite="lax")
     return resp
+
+
+def nav_state() -> dict:
+    """What the menu shows on every page: open items, and the month being closed."""
+    try:
+        return dict(work.open_counts(), month=work.closing_month())
+    except Exception:  # no schema yet
+        return {"findings": 0, "entries": 0, "month": work.closing_month()}
 
 
 def views_verified() -> dict | None:
@@ -283,8 +291,8 @@ async def bad_input(request: Request, exc: RequestValidationError):
 def today(request: Request):
     if (r := need_data(request)):
         return r
-    return render(request, "today.html", k=views.kpis(), areas=views.by_area(), top=views.findings(limit=10),
-                  cal=views.obligations(), accounts=views.bank_accounts())
+    return render(request, "today.html", k=views.kpis(), areas=views.by_area(), top=views.findings(limit=10, status="open"),
+                  cal=views.obligations(), accounts=views.bank_accounts(), close=work.month_file(work.closing_month()))
 
 
 @app.get("/overview", response_class=HTMLResponse, include_in_schema=False)
@@ -356,14 +364,15 @@ def vat(request: Request):
 
 
 @app.get("/findings", response_class=HTMLResponse, include_in_schema=False)
-def findings_page(request: Request, area: str | None = None, rule: str | None = None, month: str | None = None):
+def findings_page(request: Request, area: str | None = None, rule: str | None = None, month: str | None = None, status: str | None = None):
     if (r := need_data(request)):
         return r
     rule = rule.upper() if rule else None
     if (area and area not in AREAS) or (rule and rule not in RULES):
         raise HTTPException(404)
-    return render(request, "findings.html", rows=views.findings(area=area or None, rule=rule or None, month=month or None), area=area, rule=rule,
-                  month=month, summary=views.finding_summary(), areas=views.by_area(), months=views.months_available())
+    status = status if status in work.STATUSES else None
+    return render(request, "findings.html", rows=views.findings(area=area or None, rule=rule or None, month=month or None, status=status),
+                  area=area, rule=rule, month=month, status=status, summary=views.finding_summary(), areas=views.by_area(), months=views.months_available())
 
 
 @app.get("/search", response_class=HTMLResponse, include_in_schema=False)
@@ -424,8 +433,50 @@ def back(request: Request, default: str) -> RedirectResponse:
     return RedirectResponse(ref[len(here):] if ref.startswith(here + "/") else default, status_code=303)
 
 
+class Decision(BaseModel):
+    key: Annotated[str, Field(pattern=r"^[A-Z]\d\d-[a-z0-9-]{1,40}$")]
+    status: Literal["open", "approved", "explained"] | None = None
+    assignee: Annotated[str, Field(max_length=60)] | None = None
+    note: Annotated[str, Field(max_length=1000)] | None = None
+
+
+class Decisions(BaseModel):
+    items: Annotated[list[Decision], Field(min_length=1, max_length=1000)]
+
+
+@app.post("/findings/decide", include_in_schema=False)
+def findings_decide(body: Decisions):
+    """Decisions made in the list, one or many. `before` undoes them when sent back."""
+    try:
+        before = work.change_states([i.model_dump() for i in body.items])
+    except KeyError:
+        raise HTTPException(404)
+    keys = {i.key for i in body.items}
+    after = [dict(key=f["key"], status=f["status"], label=status_label(f["status"]), assignee=f["assignee"] or "", note=f["note"] or "")
+             for f in views.findings() if f["key"] in keys]
+    return JSONResponse({"before": before, "after": after, "open": work.open_counts()})
+
+
+@app.get("/quick", include_in_schema=False)
+def quick(request: Request, q: Annotated[str, Query(max_length=100)] = ""):
+    """The search box over every page: names, tax numbers, document numbers, MARKs and exact amounts."""
+    if not db.has_data() or len(q.strip()) < 2:
+        return JSONResponse([])
+    p = prefix_of(request)
+    amount = views.parse_amount(q)
+    by_amount, lines = views.find_amount(amount) if amount else ([], [])
+    docs = {d["FINDOC"]: d for d in by_amount + views.documents("sales", q, limit=5) + views.documents("purchases", q, limit=5)}
+    out = [dict(group=_("Customers and suppliers"), label=t["NAME"], hint=f"{_('Customer') if t['SODTYPE'] == 13 else _('Supplier')} · {t['AFM']}",
+                href=f"{p}/partner/{t['TRDR']}") for t in views.find_traders(q, limit=6)]
+    out += [dict(group=_("Documents"), label=d["FINCODE"], hint=f"{d['trader'] or ''} · {dt(d['TRNDATE'])} · {money(d['SUMAMNT'])}",
+                 href=f"{p}/doc/{d['FINDOC']}") for d in docs.values()]
+    out += [dict(group=_("Bank"), label=b["description"], hint=f"{dt(b['booked_on'])} · {money(b['amount'])}",
+                 href=f"{p}/bank?{urlencode({'q': num(abs(b['amount'])), 'account': b['account_id']})}#t{b['id']}") for b in lines]
+    return JSONResponse(out)
+
+
 @app.get("/finding/{key}", response_class=HTMLResponse, include_in_schema=False)
-def finding_page(request: Request, key: KeyPath):
+def finding_page(request: Request, key: KeyPath, panel: bool = False):
     if (r := need_data(request)):
         return r
     fs = views.findings(key=key)
@@ -433,7 +484,7 @@ def finding_page(request: Request, key: KeyPath):
         raise HTTPException(404)
     f = fs[0]
     letter = next((g for g in work.chase() if g["trdr"] == f["trdr"]), None) if f["rule"] in work.CHASE else None
-    return render(request, "finding.html", f=f, entry=next(iter(work.entries(key=key)), None), letter=letter,
+    return render(request, "partials/finding_panel.html" if panel else "finding.html", f=f, assignees=work.assignees(), entry=next(iter(work.entries(key=key)), None), letter=letter,
                   deadline=work.vat_deadline(str(f["ref_date"])[:7]) if f["ref_date"] and f["area"] in ("sales", "purchases", "vat") else None)
 
 

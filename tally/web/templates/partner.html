@@ -1,11 +1,11 @@
 {% extends "base.html" %}
-{% from "partials/macros.html" import term, th, figure, finding_rows, rules_tags with context %}
+{% from "partials/macros.html" import term, th, figure, finding_rows, rules_tags, copyable with context %}
 {% block title %}{{ t.NAME }}{% endblock %}
 {% block content %}
 <div class="page-head">
   <div>
     <h1>{{ t.NAME }}</h1>
-    <div class="sub">{{ _('Customer') if t.role == 'customer' else _('Supplier') }} {{ t.CODE }} · {{ t.CITY }} · {{ t.TRDCATEGORY }} · {{ _('Tax number') }} {{ t.AFM }}{% if t.afm_ok is sameas false %} <span class="tag high">{{ _('fails the check digit') }}</span>{% endif %}</div>
+    <div class="sub">{{ _('Customer') if t.role == 'customer' else _('Supplier') }} {{ t.CODE }} · {{ t.CITY }} · {{ t.TRDCATEGORY }} · {{ _('Tax number') }} {{ copyable(t.AFM) }}{% if t.afm_ok is sameas false %} <span class="tag high">{{ _('fails the check digit') }}</span>{% endif %}</div>
   </div>
 </div>
 <div class="figures">
@@ -26,7 +26,7 @@
       <button class="btn" type="submit" data-tip="{{ tip('st_page') }}">{{ _('Compare with their statement') }}</button>
       <button class="link" type="submit" name="sample" value="1" formnovalidate data-tip="{{ tip('st_sample') }}">{{ _('Try a sample') }}</button>
     </form>{% else %}<span class="muted">{{ t.docs|length }}</span>{% endif %}</div>
-  <div class="table-wrap" tabindex="0"><table>
+  <div class="table-wrap" tabindex="0"><table class="grid" data-select="rows">
     <thead><tr>{{ th(_('Date'), 'col_date') }}{{ th(_('Document'), 'col_doc') }}{{ th(_('Kind'), 'col_kind') }}{{ th(_('Total'), 'col_total', true) }}{{ th(_('Due'), 'col_due') }}{{ th(_('Open'), 'col_open', true) }}{{ th(_('Findings'), 'col_rules') }}</tr></thead>
     <tbody>
     {% for d in t.docs[:200] %}

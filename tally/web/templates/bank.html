@@ -27,7 +27,7 @@
     </nav>
   </div>
   {% if rows %}
-  <div class="table-wrap" tabindex="0"><table>
+  <div class="table-wrap" tabindex="0"><table class="grid" data-select="rows">
     <thead><tr>{{ th(_('Date'), 'bank_date') }}{{ th(_('Account'), 'bank_account') }}{{ th(_('Description'), 'bank_desc') }}{{ th(_('Amount'), 'bank_amount', true) }}{{ th(_('Matched to'), 'bank_match') }}{{ th(_('Findings'), 'col_rules') }}</tr></thead>
     <tbody>
     {% for r in rows %}
@@ -41,7 +41,7 @@
     {% endfor %}
     </tbody>
   </table></div>
-  {% if rows|length >= 500 %}<div class="pager">{{ _('Showing the latest 500. Narrow with the month or the search.') }}</div>{% endif %}
+  {% if rows|length >= 500 %}<div class="pager">{{ _('Showing the latest 500; sorting and sums cover only these. Narrow with the month or the search.') }}</div>{% endif %}
   {% else %}<div class="empty">{{ _('Nothing found here.') }}</div>{% endif %}
 </div>
 {% endblock %}

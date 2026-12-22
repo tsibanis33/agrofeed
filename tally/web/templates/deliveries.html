@@ -14,7 +14,7 @@
 <div class="panel">
   <div class="panel-head"><h2>{{ term(_('Loaded, received, invoiced'), 'd_table') }}</h2></div>
   {% if d.rows %}
-  <div class="table-wrap" tabindex="0"><table>
+  <div class="table-wrap" tabindex="0"><table class="grid">
     <thead><tr>{{ th(_('Date'), 'col_date') }}{{ th(_('Delivery note'), 'd_note') }}{{ th(_('Customer'), 'col_partner') }}{{ th(_('Item'), 'line_item') }}{{ th(_('Loaded'), 'd_loaded', true) }}{{ th(_('Received'), 'd_received', true) }}{{ th(_('Difference'), 'd_diff', true) }}{{ th(_('Invoice'), 'd_invoice') }}{{ th(_('Findings'), 'col_rules') }}</tr></thead>
     <tbody>{% for r in d.rows %}
       <tr {% if r.diff %}class="is-blocked"{% endif %}>

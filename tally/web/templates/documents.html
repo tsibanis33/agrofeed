@@ -10,7 +10,6 @@
     <input type="text" name="q" value="{{ q or '' }}" aria-label="{{ _('Name, number, tax number, MARK') }}" placeholder="{{ _('Name, number, tax number, MARK') }}" size="26">
     <select name="month" aria-label="{{ _('Month') }}" onchange="this.form.submit()"><option value="">{{ _('All months') }}</option>{% for m in months %}<option value="{{ m }}" {% if m == month %}selected{% endif %}>{{ m|month }}</option>{% endfor %}</select>
     <button class="btn" type="submit">{{ _('Search') }}</button>
-    {% if is_sales %}<a class="btn" href="{{ prefix }}/deliveries" data-tip="{{ tip('d_page') }}">{{ _('Delivery notes') }}</a>{% else %}<a class="btn" href="{{ prefix }}/chase" data-tip="{{ tip('c_page') }}">{{ _('Suppliers to write to') }}</a>{% endif %}
   </form>
 </div>
 <div class="panel">
@@ -22,7 +21,7 @@
     </nav>
   </div>
   {% if rows %}
-  <div class="table-wrap" tabindex="0"><table>
+  <div class="table-wrap" tabindex="0"><table class="grid" data-select="rows">
     <thead><tr>{{ th(_('Date'), 'col_date') }}{{ th(_('Document'), 'col_doc') }}{{ th(_('Customer') if is_sales else _('Supplier'), 'col_doc_partner') }}{% if not is_sales %}{{ th(_('Their number'), 'col_supinv') }}{% endif %}{{ th(_('Net'), 'col_net', true) }}{{ th(_('VAT'), 'col_vat', true) }}{{ th(_('Total'), 'col_total', true) }}{{ th('myDATA', 'col_mydata') }}{{ th(_('Open'), 'col_open', true) }}{{ th(_('Findings'), 'col_rules') }}</tr></thead>
     <tbody>
     {% for r in rows %}
@@ -39,7 +38,7 @@
     {% endfor %}
     </tbody>
   </table></div>
-  {% if rows|length >= 400 %}<div class="pager">{{ _('Showing the latest 400. Narrow with the month or the search.') }}</div>{% endif %}
+  {% if rows|length >= 400 %}<div class="pager">{{ _('Showing the latest 400; sorting and sums cover only these. Narrow with the month or the search.') }}</div>{% endif %}
   {% else %}<div class="empty">{{ _('Nothing found here.') }}</div>{% endif %}
 </div>
 {% endblock %}

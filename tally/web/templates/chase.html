@@ -5,7 +5,7 @@
 <div class="page-head"><h1>{{ _('Suppliers to write to') }}{{ info(tip('c_page')) }}</h1></div>
 <div class="panel">
   {% if groups %}
-  <div class="table-wrap" tabindex="0"><table>
+  <div class="table-wrap" tabindex="0"><table class="grid">
     <thead><tr>{{ th(_('Supplier'), 'c_supplier') }}{{ th(_('Findings'), 'col_rules') }}{{ th(_('Documents'), 'c_docs', true) }}{{ th(_('VAT at risk'), 'col_find_vat', true) }}{{ th(_('Act by'), 'c_deadline') }}{{ th(_('Days'), 'c_days', true) }}</tr></thead>
     <tbody>{% for g in groups %}
       <tr {% if g.days_left is not none and g.days_left < 7 %}class="is-blocked"{% endif %}>
@@ -22,7 +22,7 @@
     <pre class="letter" id="l{{ g.trdr }}">{{ loc(g, 'body') }}</pre>
     <div class="actions" style="margin-top:12px">
       <a class="btn" href="mailto:{{ g.email }}?subject={{ loc(g, 'subject')|urlencode }}&amp;body={{ loc(g, 'body')|urlencode }}">{{ _('Open in mail') }}</a>
-      <button class="btn" type="button" onclick="navigator.clipboard.writeText(document.getElementById('l{{ g.trdr }}').textContent); this.textContent = '{{ _('Copied') }}'">{{ _('Copy') }}</button>
+      <button class="btn" type="button" data-copy-from="l{{ g.trdr }}">{{ _('Copy') }}</button>
       <a href="{{ prefix }}/partner/{{ g.trdr }}">{{ _('Supplier') }}</a>
     </div>
   </div>

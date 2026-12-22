@@ -5,7 +5,7 @@
 <div class="page-head"><h1>{{ _('VAT') }}</h1></div>
 <div class="panel">
   <div class="panel-head"><h2>{{ _('Books against myDATA') }}{{ info(_('Output VAT: sales less credit notes. Input VAT: domestic purchases less supplier credit notes. Cancelled documents are left out. An indication for the accountant, not the return.')) }}</h2></div>
-  <div class="table-wrap" tabindex="0"><table>
+  <div class="table-wrap" tabindex="0"><table class="grid">
     <thead><tr>{{ th(_('Month'), 'vat_month') }}{{ th(_('Output VAT'), 'vat_out', true) }}{{ th(_('Input VAT'), 'vat_in', true) }}{{ th(_('Payable'), 'vat_payable', true) }}{{ th(_('Payable') ~ ', myDATA', 'vat_payable_md', true) }}{{ th(_('Difference'), 'vat_diff', true) }}{{ th(_('Reverse charge'), 'vat_rc', true) }}{{ th(_('Reverse charge') ~ ', myDATA', 'vat_rc_md', true) }}</tr></thead>
     <tbody>
     {% for r in rows|reverse %}

@@ -28,7 +28,7 @@
     timer = el ? setTimeout(show, host ? 0 : 120, el) : setTimeout(hide, 120);
   });
   document.addEventListener('focusin', e => { const el = of(e); el && el.matches(':focus-visible') ? show(el) : hide(); });
-  document.addEventListener('click', e => { const el = of(e); el ? show(el) : e.target !== tip && hide(); });
+  document.addEventListener('click', e => { const el = of(e); el && !el.closest('a[href], tbody button, .icon-btn') ? show(el) : e.target !== tip && hide(); });
   document.addEventListener('keydown', e => { if (e.key === 'Escape') hide(); });
   addEventListener('scroll', hide, {capture: true, passive: true});
 })();

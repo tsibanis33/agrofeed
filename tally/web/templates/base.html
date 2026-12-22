@@ -1,28 +1,49 @@
 <!doctype html>
+{% from "partials/icons.html" import icon %}
 <html lang="{{ lang }}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{% block title %}Tally{% endblock %} · {{ company }}</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;600&display=swap" rel="stylesheet">
+<script>try { if (localStorage.tallyDensity === 'compact') document.documentElement.dataset.density = 'compact'; } catch {}</script>
+<link rel="preload" href="{{ prefix }}/static/fonts/ibm-plex-sans-{{ 'greek' if lang == 'el' else 'latin' }}.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="{{ prefix }}/static/css/app.css?v={{ v }}">
 <link rel="icon" href="{{ prefix }}/static/favicon.svg?v={{ v }}" type="image/svg+xml">
 <link rel="icon" href="{{ prefix }}/static/favicon-32.png?v={{ v }}" type="image/png" sizes="32x32">
 <link rel="apple-touch-icon" href="{{ prefix }}/static/apple-touch-icon.png?v={{ v }}">
-<script src="{{ prefix }}/static/js/tip.js?v={{ v }}" defer></script>
+<script src="{{ prefix }}/static/js/tip.js?v={{ v }}" defer blocking="render"></script>
+<script src="{{ prefix }}/static/js/app.js?v={{ v }}" defer blocking="render"></script>
 </head>
-<body>
-<header class="topbar">
-  <div class="topbar-inner">
+<body data-prefix="{{ prefix }}" data-lang="{{ lang }}">
+<a class="skip" href="#main">{{ _('Skip to the content') }}</a>
+<aside class="side" id="side">
+  <div class="side-top">
     <a class="brand" href="{{ prefix }}/">Tally</a>
-    <nav class="nav" aria-label="{{ _('Sections') }}">
-      {% for href, label, key in [('/', _('Today'), 'today'), ('/sales', _('Sales'), 'sales'), ('/purchases', _('Purchases'), 'purchases'), ('/bank', _('Bank'), 'bank'), ('/receivables', _('Receivables'), 'receivables'), ('/vat', _('VAT'), 'vat'), ('/findings', _('Findings'), 'findings'), ('/overview', _('Overview'), 'overview'), ('/assistant', _('Assistant'), 'assistant')] %}
-        <a href="{{ prefix }}{{ href }}" {% if (href == '/' and path == '/') or (href != '/' and path.startswith(href)) %}aria-current="page"{% endif %} data-tip="{{ tip('nav_' ~ key) }}">{{ label }}</a>
+    {% if several %}<a class="client" href="{{ prefix }}/clients" data-tip="{{ tip('cl_switch') }}"><span>{{ company }}</span>{{ icon('switch') }}</a>{% else %}<span class="client"><span>{{ company }}</span></span>{% endif %}
+  </div>
+  <nav class="nav" aria-label="{{ _('Sections') }}">
+    {% for group, items in [
+      (_('Daily work'), [('/', _('Today'), 'today', tip('nav_today'), 'T'), ('/findings', _('Findings'), 'findings', tip('nav_findings'), 'F'), ('/entries', _('Entries'), 'entries', tip('e_page'), 'E'), ('/chase', _('Suppliers to write to'), 'chase', tip('c_page'), 'C')]),
+      (_('Books'), [('/sales', _('Sales'), 'sales', tip('nav_sales'), 'S'), ('/purchases', _('Purchases'), 'purchases', tip('nav_purchases'), 'P'), ('/deliveries', _('Delivery notes'), 'deliveries', tip('d_page'), 'D'), ('/bank', _('Bank'), 'bank', tip('nav_bank'), 'B'), ('/receivables', _('Receivables'), 'receivables', tip('nav_receivables'), 'R')]),
+      (_('Tax'), [('/vat', _('VAT'), 'vat', tip('nav_vat'), 'V'), ('/month/' ~ nav.month, _('Month close'), 'month', tip('nav_month'), 'M')]),
+      (_('Reports'), [('/overview', _('Overview'), 'overview', tip('nav_overview'), 'O'), ('/assistant', _('Assistant'), 'assistant', tip('nav_assistant'), 'A')])] %}
+    <div class="nav-group" role="group" aria-label="{{ group }}">
+      <div class="nav-title" aria-hidden="true">{{ group }}</div>
+      {% for href, label, key, about, go in items %}
+      <a href="{{ prefix }}{{ href }}" data-go="{{ go }}" {% if (href == '/' and path == '/') or (href != '/' and path.startswith(href)) or (key == 'findings' and path.startswith('/finding/')) or (key == 'month' and path.startswith('/month/')) %}aria-current="page"{% endif %} data-tip="{{ about }}">{{ icon(key) }}<span>{{ label }}</span>{% if key in ('findings', 'entries') %}<b class="count" data-count="{{ key }}" aria-label="{{ nav[key] }} {{ _('open') }}" {% if not nav[key] %}hidden{% endif %}>{{ nav[key] }}</b>{% endif %}</a>
       {% endfor %}
-    </nav>
-    {% if several %}<a class="client" href="{{ prefix }}/clients" data-tip="{{ tip('cl_switch') }}">{{ company }}</a>{% endif %}
+    </div>
+    {% endfor %}
+  </nav>
+</aside>
+<div class="scrim" id="scrim" hidden></div>
+<div class="shell">
+<header class="topbar">
+  <button type="button" class="icon-btn menu-btn" id="menu" aria-label="{{ _('Menu') }}" aria-controls="side" aria-expanded="false">{{ icon('menu') }}</button>
+  <a class="find" id="find" href="{{ prefix }}/search" aria-keyshortcuts="Control+K">{{ icon('search') }}<span>{{ _('Name, document, tax number, MARK or amount') }}</span><kbd>Ctrl K</kbd></a>
+  <div class="topbar-end">
+    <button type="button" class="icon-btn" id="density" aria-pressed="false" aria-label="{{ _('Compact rows') }}" data-tip="{{ _('Compact rows') }}">{{ icon('density') }}</button>
+    <button type="button" class="icon-btn" id="keys-btn" aria-label="{{ _('Keyboard shortcuts') }}" data-tip="{{ _('Keyboard shortcuts') }} (?)">{{ icon('keys') }}</button>
     <div class="lang">
       <a href="{{ qs(request, lang='el') }}" lang="el" aria-label="ΕΛ, Ελληνικά" {% if lang == 'el' %}aria-current="true"{% endif %}>ΕΛ</a>
       <a href="{{ qs(request, lang='en') }}" lang="en" aria-label="EN, English" {% if lang == 'en' %}aria-current="true"{% endif %}>EN</a>
@@ -30,7 +51,7 @@
   </div>
 </header>
 {% if DEMO_MODE %}<div class="demo-banner" role="note">{{ _('Demo data, reset every night.') }}</div>{% endif %}
-<main>
+<main id="main" tabindex="-1">
 {% block content %}{% endblock %}
 </main>
 <footer class="foot">
@@ -42,6 +63,54 @@
   <span class="end">{{ _('Fictional data') }}, {{ as_of|dt }}</span>
   <form method="post" action="{{ prefix }}/new-data"><button type="submit" data-tip="{{ _('Replaces the books with another fictional year and other mistakes.') }}">{{ _('New data') }}</button></form>
 </footer>
-<script>document.querySelector('.nav [aria-current]')?.scrollIntoView({inline: 'center', block: 'nearest'});</script>
+</div>
+
+<aside class="drawer" id="drawer" role="dialog" aria-label="{{ _('Finding') }}" tabindex="-1" inert>
+  <div class="drawer-bar">
+    <button type="button" class="icon-btn" data-step="-1" aria-label="{{ _('Previous finding') }}" data-tip="{{ _('Previous finding') }} (K)">{{ icon('up') }}</button>
+    <button type="button" class="icon-btn" data-step="1" aria-label="{{ _('Next finding') }}" data-tip="{{ _('Next finding') }} (J)">{{ icon('down') }}</button>
+    <span class="muted" id="drawer-pos"></span>
+    <button type="button" class="icon-btn end" id="drawer-close" aria-label="{{ _('Close') }}" data-tip="{{ _('Close') }} (Esc)">{{ icon('close') }}</button>
+  </div>
+  <div class="drawer-body" id="drawer-body"></div>
+</aside>
+
+<div class="selbar" id="selbar" role="region" aria-label="{{ _('Selected rows') }}" hidden>
+  <strong id="sel-n"></strong>
+  <div class="sel-sums" id="sel-sums"></div>
+  <form class="sel-act" id="sel-act" hidden>
+    <input type="text" name="assignee" list="people" maxlength="60" aria-label="{{ _('Assigned to') }}" placeholder="{{ _('Assigned to') }}">
+    <button class="btn" type="submit" value="">{{ _('Assign') }}</button>
+    <button class="btn" type="submit" value="explained">{{ _('Mark explained') }}</button>
+    <button class="btn primary" type="submit" value="approved">{{ _('Approve') }}</button>
+  </form>
+  <button type="button" class="icon-btn" id="sel-clear" aria-label="{{ _('Clear the selection') }}" data-tip="{{ _('Clear the selection') }} (Esc)">{{ icon('close') }}</button>
+</div>
+<datalist id="people"></datalist>
+<button type="button" class="copy-btn" id="copy-btn" tabindex="-1" aria-label="{{ _('Copy') }}" hidden>{{ icon('copy') }}</button>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<dialog class="palette" id="palette" aria-label="{{ _('Search') }}">
+  <div class="palette-in">{{ icon('search') }}<input type="text" id="palette-q" role="combobox" aria-expanded="true" aria-controls="palette-list" autocomplete="off" spellcheck="false" aria-label="{{ _('Name, document, tax number, MARK or amount') }}" placeholder="{{ _('Name, document, tax number, MARK or amount') }}"><kbd>Esc</kbd></div>
+  <div class="palette-list" id="palette-list" role="listbox" aria-label="{{ _('Results') }}"></div>
+</dialog>
+
+<dialog class="sheet" id="keys" aria-labelledby="keys-title">
+  <div class="sheet-head"><h2 id="keys-title">{{ _('Keyboard shortcuts') }}</h2><form method="dialog"><button class="icon-btn" aria-label="{{ _('Close') }}">{{ icon('close') }}</button></form></div>
+  <div class="sheet-body">
+    <ul class="keys">
+      {% for keys, what in [(['Ctrl', 'K'], _('Search everything')), (['/'], _('Search in this list')), (['J', 'K'], _('Next and previous row')), (['↵'], _('Open the row')), (['X'], _('Select the row')), (['A'], _('Approve the finding')), (['E'], _('Mark the finding explained')), (['U'], _('Undo the last decision')), (['Esc'], _('Close, or clear the selection'))] %}
+      <li><span>{{ what }}</span><span>{% for k in keys %}<kbd>{{ k }}</kbd>{% endfor %}</span></li>{% endfor %}
+    </ul>
+    <div><p class="muted">{{ _('Press G, then the letter of a page.') }}</p><ul class="keys" id="go-keys"></ul></div>
+  </div>
+  <label class="sheet-foot"><input type="checkbox" id="keys-on" checked> {{ _('Single-letter shortcuts on. They work with the Greek keyboard too.') }}</label>
+</dialog>
+<script type="application/json" id="words">{{ {
+  'copied': _('Copied'), 'undo': _('Undo'), 'undone': _('Undone'), 'saved': _('Saved'), 'failed': _('Not saved. Check the connection and try again.'),
+  'loadfail': _('Could not load the finding.'), 'retry': _('Try again'),
+  'selected': _('selected'), 'findings': _('findings'), 'of': _('of'), 'pages': _('Pages'), 'all': _('All results for'), 'none': _('Nothing found. Try part of the name, the number or the exact amount.'),
+  'selectrow': _('Select the row'), 'selectall': _('Select every row shown'), 'sort': _('Click to sort'), 'approved': _('Approved'), 'explained': _('Explained')
+}|tojson }}</script>
 </body>
 </html>

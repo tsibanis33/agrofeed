@@ -4,7 +4,7 @@
 {% block content %}
 <div class="page-head"><h1>{{ _('Companies') }}{{ info(tip('cl_page')) }}</h1></div>
 <div class="panel">
-  <div class="table-wrap" tabindex="0"><table>
+  <div class="table-wrap" tabindex="0"><table class="grid">
     <thead><tr>{{ th(_('Company'), 'cl_company') }}{{ th(_('Findings'), 'col_cases', true) }}{{ th(_('Serious'), 'cl_high', true) }}{{ th(_('VAT at risk'), 'vat_at_risk', true) }}{{ th(_('VAT return'), 'cl_month') }}{{ th(_('Days'), 'cl_days', true) }}{{ th(_('Suppliers to write to'), 'cl_chase', true) }}{{ th(_('Bank, not explained'), 'bank_unexplained', true) }}{{ th(_('Overdue'), 'overdue', true) }}</tr></thead>
     <tbody>{% for r in rows %}
       <tr {% if not r.ready and r.days_left < 7 %}class="is-blocked"{% endif %}>

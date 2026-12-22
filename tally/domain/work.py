@@ -29,7 +29,38 @@ def set_state(key: str, status: str, assignee: str | None, note: str | None) -> 
                                stamp().replace("T", " ")[:16]))
 
 
+def change_states(items: list[dict]) -> list[dict]:
+    """Several decisions in one transaction; a field that is not given stays as it is. Returns what each finding had before,
+    in the same shape, so that sending it back undoes the change."""
+    before = []
+    with db.write():
+        for it in items:
+            f = next(iter(views.findings(key=it["key"])), None)
+            if not f:
+                raise KeyError(it["key"])
+            old = {k: f[k] or "" for k in ("status", "assignee", "note")}
+            before.append(dict(old, key=it["key"]))
+            new = old | {k: it[k] for k in old if it.get(k) is not None}
+            set_state(it["key"], new["status"], new["assignee"], new["note"])
+    return before
+
+
+def assignees() -> list[str]:
+    return [r["assignee"] for r in db.q("SELECT DISTINCT assignee FROM finding_state WHERE assignee IS NOT NULL ORDER BY 1")]
+
+
+def open_counts() -> dict[str, int]:
+    """What still waits for somebody: the numbers next to the menu."""
+    return {"findings": len(views.findings(status="open")),
+            "entries": sum(1 for e in entries() if e["complete"] and e["status"] == "open")}
+
+
 # ---- the month ---------------------------------------------------------------------------------------------------------
+def closing_month() -> str:
+    """The month whose return is due next: the one before the data date."""
+    return (views.as_of().replace(day=1) - timedelta(days=1)).strftime("%Y-%m")
+
+
 def vat_deadline(month: str) -> date:
     """The periodic return is due on the last working day of the month after."""
     y, m = map(int, month.split("-"))
@@ -104,7 +135,27 @@ def month_file(month: str) -> dict:
     return dict(month=month, vat=v, rows=[r for r in rows if r["side"] != "rc"], rc_rows=[r for r in rows if r["side"] == "rc"],
                 findings=fs, blocking=blocking, deadline=deadline, days_left=(deadline - views.as_of()).days,
                 ready=abs(v["diff"]) <= 1 and abs(v["rc_diff"]) <= 1 and not blocking,
-                closed=sum(1 for f in fs if f["status"] != "open"))
+                closed=sum(1 for f in fs if f["status"] != "open"), steps=_close_steps(month, v, fs, blocking))
+
+
+def _close_steps(month: str, v: dict, fs: list[dict], blocking: list[dict]) -> list[dict]:
+    """The month's checklist. The steps marked `must` are exactly the conditions of `ready`; the others are worth closing
+    but do not change the VAT return."""
+    def count(area):
+        return sum(1 for f in blocking if f["area"] == area)
+
+    def waiting(*areas):
+        return sum(1 for f in fs if f["area"] in areas and f["status"] == "open")
+
+    keys = {f["key"] for f in fs}
+    to_approve = sum(1 for e in entries() if e["key"] in keys and e["complete"] and e["status"] == "open")
+    steps = [dict(key=a, left=count(a), must=True, link=f"/findings?area={a}&month={month}") for a in ("sales", "purchases", "delivery")]
+    steps += [dict(key="vat", amount=v["diff"], left=int(abs(v["diff"]) > 1), must=True, link="#difference"),
+              dict(key="rc", amount=v["rc_diff"], left=int(abs(v["rc_diff"]) > 1), must=True, link="#reverse-charge"),
+              dict(key="entries", left=to_approve, must=False, link="/entries"),
+              dict(key="bank", left=waiting("bank"), must=False, link=f"/findings?area=bank&month={month}"),
+              dict(key="compliance", left=waiting("compliance"), must=False, link=f"/findings?area=compliance&month={month}")]
+    return steps
 
 
 # ---- suppliers to write to -----------------------------------------------------------------------------------------------
@@ -420,7 +471,7 @@ def clients() -> list[dict]:
             if not db.has_data():
                 continue
             k, co = views.kpis(), views.company()
-            prev = (views.as_of().replace(day=1) - timedelta(days=1)).strftime("%Y-%m")
+            prev = closing_month()
             m = month_file(prev)
             due = [o for o in views.obligations() if o["state"] == "issue"]
             out.append(dict(id=cid, name=co["NAME"], name_en=co.get("NAME_EN") or co["NAME"], afm=co["AFM"], city=co["CITY"],

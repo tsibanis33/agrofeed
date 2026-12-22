@@ -19,7 +19,7 @@
     <a href="{{ prefix }}/receivables?tab=suppliers" {% if tab == 'suppliers' %}aria-current="page"{% endif %} data-tip="{{ tip('tab_suppliers') }}">{{ _('Suppliers') }} <span class="n">{{ pay|length }}</span></a>
   </nav></div>
   {% if tab == 'customers' %}
-  <div class="table-wrap" tabindex="0"><table>
+  <div class="table-wrap" tabindex="0"><table class="grid" data-select="rows">
     <thead><tr>{{ th(_('Customer'), 'col_customer') }}{{ th(_('Owes'), 'col_owes', true) }}{{ th(_('Not due'), 'col_not_due', true) }}{{ th('1–30', 'col_b30', true) }}{{ th('31–60', 'col_b60', true) }}{{ th('> 60', 'over_60', true) }}{{ th(_('Cheques held'), 'cheques_held', true) }}{{ th(_('Credit limit'), 'col_limit', true) }}</tr></thead>
     <tbody>
     {% for r in rec %}
@@ -34,7 +34,7 @@
     </tbody>
   </table></div>
   {% else %}
-  <div class="table-wrap" tabindex="0"><table>
+  <div class="table-wrap" tabindex="0"><table class="grid" data-select="rows">
     <thead><tr>{{ th(_('Supplier'), 'col_supplier') }}{{ th(_('Owed'), 'col_owed', true) }}{{ th(_('Overdue'), 'col_sup_overdue', true) }}{{ th(_('Next 7 days'), 'col_due_7', true) }}{{ th(_('To pay in 14 days'), 'col_due_14', true) }}{{ th('15–30', 'col_due_30', true) }}{{ th(_('Later'), 'col_later', true) }}{{ th(_('Next due'), 'col_next_due') }}</tr></thead>
     <tbody>
     {% for r in pay %}

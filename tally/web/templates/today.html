@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "partials/macros.html" import info, term, figure, finding_rows, deadlines with context %}
+{% from "partials/macros.html" import info, term, figure, finding_rows, deadlines, icon with context %}
 {% block title %}{{ _('Today') }}{% endblock %}
 {% block content %}
 <div class="page-head">
@@ -7,7 +7,7 @@
     <h1>{{ company }}{{ info(_('The books, myDATA and the bank statements, compared line by line every night.')) }}</h1>
     <div class="sub">{{ as_of|dt }}</div>
   </div>
-  <form method="post" action="{{ prefix }}/run"><button class="btn" type="submit" {% if k.last_run %}data-tip="{{ _('Last run') }}: {{ k.last_run.finished|dt }} {{ k.last_run.finished[11:16] }}"{% endif %}>{{ _('Run the reconciliation') }}</button></form>
+  <form method="post" action="{{ prefix }}/run"><button class="btn primary" type="submit" {% if k.last_run %}data-tip="{{ _('Last run') }}: {{ k.last_run.finished|dt }} {{ k.last_run.finished[11:16] }}"{% endif %}>{{ _('Run the reconciliation') }}</button></form>
 </div>
 
 <div class="figures">
@@ -19,6 +19,14 @@
   {{ figure(k.vat_at_risk|kmoney, _('VAT at risk'), 'vat_at_risk', tape([(_('Sales'), k.vat_at_risk_sales), (_('Purchases'), k.vat_at_risk_purchases)], k.vat_at_risk)) }}
 </div>
 
+{% set must = close.steps|selectattr('must')|list %}{% set done = must|rejectattr('left')|list %}
+<a class="close-strip" data-live href="{{ prefix }}/month/{{ close.month }}" data-tip="{{ tip('nav_month') }}">
+  <span class="close-what"><b>{{ _('VAT return') }} {{ close.month|month }}</b><span>{{ _('due') }} {{ close.deadline|dt }}{% if close.days_left >= 0 %} · {{ close.days_left }} {{ _('days') }}{% endif %}</span></span>
+  <span class="ticks" aria-hidden="true">{% for s in must %}<i {% if not s.left %}class="done"{% endif %}></i>{% endfor %}</span>
+  <span class="close-state">{% if close.ready %}<span class="sev ok">{{ _('ready to file') }}</span>{% else %}{{ done|length }} / {{ must|length }} {{ _('checks done') }}, <span class="t-error">{{ close.blocking|length }} {{ _('to fix') }}</span>{% endif %}</span>
+  {{ icon('right') }}
+</a>
+
 <div class="panel">
   <div class="panel-head">
     <nav class="tabs" aria-label="{{ _('Findings') }}">
@@ -29,7 +37,7 @@
   {{ finding_rows(top) }}
 </div>
 
-<div class="two-col" style="margin-top:16px">
+<div class="two-col">
   <div class="panel">
     <div class="panel-head"><h2>{{ term(_('Deadlines'), 'deadlines') }}</h2></div>
     {{ deadlines(cal) }}

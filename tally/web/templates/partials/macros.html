@@ -1,3 +1,4 @@
+{% from "partials/icons.html" import icon %}
 {% macro info(text) %}<button type="button" class="info" aria-label="{{ _('Description') }}" data-tip="{{ text }}"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="8" r="6.7"/><path d="M8 7.3v3.6M8 4.9v.1"/></svg></button>{% endmacro %}
 
 {% macro term(label, key, sum='') %}<span class="about" tabindex="0" data-tip="{{ tip(key) }}{% if sum %}&#10;&#10;{{ sum }}{% endif %}">{{ label }}</span>{% endmacro %}
@@ -10,19 +11,19 @@
 
 {% macro finding_rows(rows, vat=true) %}
 {% if rows %}
-<div class="table-wrap" tabindex="0"><table>
+<div class="table-wrap" tabindex="0"><table class="grid" data-select="findings">
   <thead><tr>{{ th(_('Rule'), 'col_rule') }}{{ th(_('Finding'), 'col_finding') }}{{ th(_('Document'), 'col_find_doc') }}{{ th(_('Customer or supplier'), 'col_partner') }}{{ th(_('Date'), 'col_find_date') }}{{ th(_('Amount'), 'col_find_amount', true) }}{% if vat %}{{ th(_('VAT at risk'), 'col_find_vat', true) }}{% endif %}{{ th(_('Status'), 'col_status') }}</tr></thead>
   <tbody>
   {% for f in rows %}
-    <tr>
+    <tr data-key="{{ f.key }}" data-status="{{ f.status }}">
       <td class="fit"><a class="tag {{ f.severity }}" href="{{ prefix }}/finding/{{ f.key }}" data-tip="{{ tip('sev_' ~ f.severity) }}{% if loc(RULES[f.rule]|basis, '') %}&#10;{{ loc(RULES[f.rule]|basis, '') }}{% endif %}">{{ f.rule }}</a></td>
-      <td><span class="about" tabindex="0" data-tip="{{ loc(f, 'msg') }}&#10;&#10;{{ loc(f, 'action') }}">{{ rule_title(f.rule) }}</span></td>
+      <td><a class="about row-main" href="{{ prefix }}/finding/{{ f.key }}" data-tip="{{ loc(f, 'msg') }}&#10;&#10;{{ loc(f, 'action') }}">{{ rule_title(f.rule) }}</a></td>
       <td>{% if f.findoc %}<a href="{{ prefix }}/doc/{{ f.findoc }}">{{ f.fincode }}</a>{% elif f.bank_txn_id %}<a href="{{ prefix }}/bank?status=issues#t{{ f.bank_txn_id }}">{{ _('bank line') }}</a>{% endif %}</td>
       <td class="cut">{% if f.trdr %}<a href="{{ prefix }}/partner/{{ f.trdr }}">{{ f.trader }}</a>{% endif %}</td>
       <td>{{ f.ref_date|dt if f.ref_date else '' }}</td>
       <td class="num">{{ f.amount|money if f.amount is not none else '' }}</td>
       {% if vat %}<td class="num">{{ f.vat_at_risk|money if f.vat_at_risk else '' }}</td>{% endif %}
-      <td class="fit">{% if f.status != 'open' or f.assignee %}<a href="{{ prefix }}/finding/{{ f.key }}" data-tip="{{ f.assignee or '' }}{% if f.note %}&#10;{{ f.note }}{% endif %}&#10;{{ f.updated[:10]|dt }}">{{ status_label(f.status) if f.status != 'open' else f.assignee }}</a>{% endif %}</td>
+      <td class="fit st">{% if f.status != 'open' %}<span class="chip {{ f.status }}">{{ status_label(f.status) }}</span>{% endif %}{% if f.assignee %}<span class="who">{{ f.assignee }}</span>{% endif %}</td>
     </tr>
   {% endfor %}
   </tbody>
@@ -35,3 +36,23 @@
 {% macro deadlines(cal) %}<div class="table-wrap" tabindex="0"><table><tbody>
 {% for o in cal %}<tr><td class="fit">{{ o.due|dt }}</td><td class="wrap">{% set label = o.el if lang == 'el' else o.en %}{% set note = o.note_el if lang == 'el' else o.note_en %}{% if o.link %}<a href="{{ prefix }}{{ o.link }}" data-tip="{{ note }}">{{ label }}</a>{% else %}<span class="about" tabindex="0" data-tip="{{ note }}">{{ label }}</span>{% endif %}</td><td class="fit">{{ state(o) }}</td></tr>{% endfor %}
 </tbody></table></div>{% endmacro %}
+
+{% macro copy_btn(value) %}<button type="button" class="copy-in" data-copy="{{ value }}" aria-label="{{ _('Copy') }} {{ value }}">{{ icon('copy') }}</button>{% endmacro %}
+
+{% macro copyable(value) %}{{ value }}{{ copy_btn(value) }}{% endmacro %}
+
+{# The month's checklist: what must be true before the return is filed, then what is worth closing too. #}
+{% macro close_steps(steps) %}
+{% set names = {'sales': (_('Sales agree with myDATA'), 'step_sales'), 'purchases': (_('Purchases agree with myDATA'), 'step_purchases'), 'delivery': (_('Delivery notes are settled'), 'step_delivery'), 'vat': (_('The VAT of the books equals myDATA'), 'step_vat'), 'rc': (_('The reverse charge equals myDATA'), 'step_rc'), 'entries': (_('Entries approved for the ERP'), 'step_entries'), 'bank': (_('Bank findings decided'), 'step_bank'), 'compliance': (_('Compliance findings decided'), 'step_compliance')} %}
+<div class="steps">
+{% for title, must in [(_('Before filing'), true), (_('Also worth closing'), false)] %}
+  <div><div class="steps-title">{{ title }}</div><ul>
+  {% for s in steps if s.must == must %}
+    <li class="{{ 'done' if not s.left else 'todo' if must else 'rest' }}"><span class="mark">{% if not s.left %}{{ icon('check') }}{% endif %}</span>
+      {% if s.left %}<a href="{{ '' if s.link[0] == '#' else prefix }}{{ s.link }}" data-tip="{{ tip(names[s.key][1]) }}">{{ names[s.key][0] }}</a>{% else %}{{ term(names[s.key][0], names[s.key][1]) }}{% endif %}
+      <span class="left">{% if not s.left %}{{ _('done') }}{% elif s.amount is defined %}{{ s.amount|money }}{% else %}{{ s.left }} {{ _('to fix') if must else _('open') }}{% endif %}</span></li>
+  {% endfor %}
+  </ul></div>
+{% endfor %}
+</div>
+{% endmacro %}

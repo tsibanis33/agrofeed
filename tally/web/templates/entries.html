@@ -5,13 +5,13 @@
 <div class="page-head">
   <h1>{{ _('Entries') }}{{ info(tip('e_page')) }}</h1>
   <div class="actions">
-    <form method="post" action="{{ prefix }}/entries/approve"><button class="btn" type="submit" data-tip="{{ tip('e_approve_all') }}">{{ _('Approve all') }}</button></form>
+    <form method="post" action="{{ prefix }}/entries/approve"><button class="btn primary" type="submit" data-tip="{{ tip('e_approve_all') }}">{{ _('Approve all') }}</button></form>
     <a class="btn" href="{{ prefix }}/api/v1/entries.csv?lang={{ lang }}" data-tip="{{ tip('e_export') }}">Excel</a>
   </div>
 </div>
-<div class="panel">
+<div class="panel" data-live>
   {% if rows %}
-  <div class="table-wrap" tabindex="0"><table>
+  <div class="table-wrap" tabindex="0"><table class="grid">
     <thead><tr>{{ th(_('Date'), 'col_find_date') }}{{ th(_('Entry'), 'e_kind') }}{{ th(_('Customer or supplier'), 'col_partner') }}{{ th(_('Debit'), 'e_debit') }}{{ th(_('Credit'), 'e_credit') }}{{ th(_('Amount'), 'e_amount', true) }}{{ th(_('Finding'), 'e_finding') }}{{ th(_('Status'), 'col_status') }}</tr></thead>
     <tbody>{% for e in rows %}
       <tr>

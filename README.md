@@ -25,6 +25,18 @@ data set with other mistakes; "New data" in the footer does the same from the br
 To show a client's name instead of the fictional one on screen, set it locally and never commit it:
 `TALLY_COMPANY_NAME="…" tally serve`.
 
+## Working in it
+
+The menu groups the pages by daily work, books, tax and reports, with the findings and entries still open next to them.
+
+- **Search everything** (`Ctrl K`): a page, a name, a tax number, a document, a MARK or an exact amount.
+- **Decide beside the list**: a finding opens in a panel; "Save and next" goes through the list. Tick several rows to assign,
+  approve or explain them together. Every decision made in a list can be undone (`U`).
+- **Tables**: click a heading to sort, tick rows to add up their amounts, point at an amount to copy it. Rows can be compact.
+- **Month close** (`/month/2026-11`): what must be true before the VAT return is filed, and what is worth closing too.
+- **Keyboard**: `J`/`K` between rows, `Enter` to open, `A` approve, `E` explained, `G` then a letter for a page, `?` for the list.
+  The shortcuts go by the place of the key, so they work with the Greek layout, and can be turned off.
+
 ## Pages
 
 | Page | What |
@@ -36,7 +48,8 @@ To show a client's name instead of the fictional one on screen, set it locally a
 | `/bank` | Balances, statement lines and what each matched; transfers with no reference, with the invoices that add up to them. |
 | `/receivables` | Ageing per customer, what falls due per supplier. |
 | `/vat` | Output and input VAT per month, books against myDATA. |
-| `/findings` | Every difference, by area, rule and month; CSV for Excel. |
+| `/findings` | Every difference, by area, rule, month and decision; CSV for Excel. |
+| `/month/{month}` | The month's checklist, what makes the difference with myDATA, its findings; CSV for the file. |
 | `/assistant` | The MCP tools, run by hand, and how to connect an assistant. |
 | `/how-it-works`, `/assumptions`, `/made-to-fit`, `/api/docs` | For technical teams and for the "what would change for us" question. |
 

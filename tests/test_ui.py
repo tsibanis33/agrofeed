@@ -82,7 +82,7 @@ def test_bank_search_and_account_filter(page):
     page.goto("/bank?status=issues")
     page.select_option("select[name=account]", "3")  # submits by itself
     page.wait_for_url("**account=3**")
-    accounts = set(page.locator("tr[id^=t] td:nth-child(2)").all_inner_texts())
+    accounts = set(page.locator("tr[id^=t] td:nth-child(3)").all_inner_texts())
     assert accounts == {"Επιταγών"} and page.locator("main .tabs [aria-current]").inner_text() == "Με εύρημα"
 
 
@@ -154,6 +154,105 @@ def test_descriptions_show_on_hover_and_keyboard_only(page):
 def test_descriptions_stay_inside_the_screen_on_a_phone(page):
     page.set_viewport_size({"width": 390, "height": 844})
     page.goto("/findings?area=bank")
-    page.locator("td .about").first.click()
+    page.locator("thead .about").first.click()
     box = page.locator("#tip").bounding_box()
     assert box["x"] >= 0 and box["x"] + box["width"] <= 390
+
+
+def _open_count(page) -> int:
+    return int(page.locator("[data-count=findings]").inner_text())
+
+
+def test_decide_beside_the_list_and_undo(page):
+    page.goto("/findings")
+    width = page.evaluate("[...document.querySelectorAll('thead th')].map(t => t.offsetWidth)")
+    page.locator(".row-main").first.click()
+    page.locator("#drawer form").wait_for()
+    page.keyboard.press("a")
+    page.locator(".chip.approved").first.wait_for()
+    assert page.evaluate("[...document.querySelectorAll('thead th')].map(t => t.offsetWidth)") == width  # the table holds still
+    page.click("#toast button")
+    page.locator(".chip").first.wait_for(state="detached")
+    page.goto("/findings?rule=S01")
+    before, rows = _open_count(page), page.locator("tr[data-key]")
+    first, second = (rows.nth(i).get_attribute("data-key") for i in (0, 1))
+    page.locator(".row-main").first.click()
+    page.locator("#drawer form textarea").fill("Δοκιμή")
+    assert "/findings" in page.url
+    page.keyboard.press("Escape")  # a note not saved yet is still there when the finding opens again
+    page.locator("#drawer").wait_for(state="hidden")
+    page.locator(".row-main").first.click()
+    assert page.locator("#drawer form textarea").input_value() == "Δοκιμή"
+    page.locator("#drawer .seg label", has_text="Εξηγήθηκε").click()
+    page.click("#drawer button[value=next]")
+    page.locator(f"#drawer form[action$='{second}']").wait_for()
+    assert page.locator(f"tr[data-key='{first}'] .chip.explained").is_visible() and _open_count(page) == before - 1
+    page.click("#toast button")
+    page.locator(f"tr[data-key='{first}'] .chip").wait_for(state="detached")
+    assert _open_count(page) == before and page.errors == []
+
+
+def test_several_findings_at_once(page):
+    page.goto("/findings?area=bank")
+    before = _open_count(page)
+    page.locator("tbody .pick input").nth(0).click()
+    page.locator("tbody .pick input").nth(2).click(modifiers=["Shift"])
+    assert page.locator("#sel-n").inner_text().startswith("3 ")
+    page.fill("#sel-act input", "Μαρία")
+    page.click("#sel-act button[value=approved]")
+    page.locator(".chip.approved").nth(2).wait_for()
+    assert page.locator(".st .who").all_inner_texts()[:3] == ["Μαρία"] * 3 and _open_count(page) == before - 3
+    page.keyboard.press("u")
+    page.locator(".chip").first.wait_for(state="detached")
+    assert _open_count(page) == before and page.errors == []
+
+
+def test_sort_and_sum(page):
+    page.goto("/sales?status=issues")
+    head = page.locator("thead th", has_text="Σύνολο")
+    head.locator(".about").click()
+    i = head.evaluate("e => e.cellIndex + 1")
+
+    def column():
+        return [round(float(t.replace("€", "").strip().replace(".", "").replace(",", ".")) * 100) for t in page.locator(f"tbody td:nth-child({i})").all_inner_texts()]
+    v = column()
+    assert v == sorted(v, reverse=True) and head.get_attribute("aria-sort") == "descending"
+    head.locator(".about").click()
+    assert column() == sorted(v)
+    page.click("thead .pick input")
+    assert int(page.locator("#sel-sums button", has_text="Σύνολο").get_attribute("data-sum")) == sum(v)
+
+
+def test_keyboard_with_the_greek_layout(page):
+    page.goto("/findings")
+
+    def greek(code, key):  # what the browser sends while the keyboard is Greek
+        page.evaluate("([code, key]) => document.activeElement.dispatchEvent(new KeyboardEvent('keydown', {code, key, bubbles: true, cancelable: true}))", [code, key])
+    greek("KeyJ", "ξ")
+    greek("KeyJ", "ξ")
+    assert page.locator("tbody tr").nth(1).get_attribute("class") == "is-at"
+    page.keyboard.press("Enter")
+    page.locator("#drawer form").wait_for()
+    greek("KeyG", "γ")
+    greek("KeyB", "β")
+    page.wait_for_url("**/bank")
+
+
+def test_search_everything(page):
+    page.goto("/vat")
+    page.keyboard.press("Control+k")
+    page.keyboard.type("1.840,00")
+    page.locator("#palette-list a[href*='/bank?']").first.wait_for()
+    page.fill("#palette-q", "απαιτ")
+    page.keyboard.press("Enter")
+    page.wait_for_url("**/receivables")
+    assert page.errors == []
+
+
+def test_the_menu_opens_on_a_phone(page):
+    page.set_viewport_size({"width": 390, "height": 844})
+    page.goto("/")
+    assert not page.locator("#side").is_visible()
+    page.click("#menu")
+    page.click("#side a[href='/bank']")
+    page.wait_for_url("**/bank")

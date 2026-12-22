@@ -78,7 +78,7 @@ def test_a_decision_stays_when_the_reconciliation_runs_again(seeded, client):
     assert (g["status"], g["assignee"]) == ("explained", "Μαρία") and g["id"] is not None
     assert f["key"] not in {x["key"] for x in work.month_file(month)["blocking"]}
     page = client.get(f"/finding/{f['key']}").text
-    assert "Μαρία" in page and "selected>Εξηγήθηκε" in page
+    assert "Μαρία" in page and 'value="explained" checked' in page
     text = client.get(f"/api/v1/month/{month}.csv").text
     assert "explained;Μαρία;'=Ο προμηθευτής" in text  # a note that looks like a formula stays text in Excel
     client.post(f"/finding/{f['key']}", data={"status": "open", "assignee": "", "note": ""})
@@ -187,3 +187,43 @@ def test_new_data_for_one_company_leaves_the_other_alone(seeded, client):
     finally:
         client.cookies.clear()
     assert db.scalar("SELECT count(*) FROM FINDOC") == before
+
+
+def test_several_decisions_and_back(client):
+    fs = views.findings(rule="S01")[:2]
+    keys = [f["key"] for f in fs]
+    r = client.post("/findings/decide", json={"items": [{"key": keys[0], "note": "κρατήστε το"}]})
+    assert r.status_code == 200
+    r = client.post("/findings/decide", json={"items": [{"key": k, "status": "approved"} for k in keys]}).json()
+    assert [a["status"] for a in r["after"]] == ["approved"] * 2
+    assert views.findings(key=keys[0])[0]["note"] == "κρατήστε το"  # what is not sent stays
+    client.post("/findings/decide", json={"items": r["before"]})
+    assert [views.findings(key=k)[0]["status"] for k in keys] == ["open"] * 2
+    client.post("/findings/decide", json={"items": [{"key": keys[0], "note": ""}]})
+
+
+def test_a_wrong_key_changes_nothing(client):
+    k = views.findings(rule="S01")[0]["key"]
+    r = client.post("/findings/decide", json={"items": [{"key": k, "status": "approved"}, {"key": "S01-nope", "status": "approved"}]})
+    assert r.status_code == 404 and views.findings(key=k)[0]["status"] == "open"
+
+
+def test_the_checklist_says_the_same_as_ready(seeded):
+    for m in [r["month"] for r in views.vat(12)]:
+        f = work.month_file(m)
+        must = [s for s in f["steps"] if s["must"]]
+        assert f["ready"] == (not any(s["left"] for s in must)), m
+        assert sum(s["left"] for s in must if s["key"] not in ("vat", "rc")) == len(f["blocking"]), m
+
+
+def test_quick_search(client):
+    d = views.documents("sales", limit=1)[0]
+    amount = f"{d['SUMAMNT']:.2f}".replace(".", ",")
+    for q in (d["FINCODE"], amount):
+        assert any(x["href"] == f"/doc/{d['FINDOC']}" for x in client.get("/quick", params={"q": q}).json()), q
+    assert client.get("/quick", params={"q": "x"}).json() == []
+
+
+def test_excel_of_every_filter(client):
+    for q in ("area=delivery", "status=open", "area=bank&status=approved"):
+        assert client.get(f"/api/v1/findings.csv?{q}").status_code == 200, q
