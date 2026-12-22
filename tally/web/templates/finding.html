@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block title %}{{ f.rule }} {{ rule_title(f.rule) }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1><span class="tag {{ f.severity }}" data-tip="{{ tip('sev_' ~ f.severity) }}">{{ f.rule }}</span>{{ rule_title(f.rule) }}</h1>
+    <div class="sub">{{ f.ref_date|dt }}{% if f.trdr %} · <a href="{{ prefix }}/partner/{{ f.trdr }}">{{ f.trader }}</a>{% endif %}{% if f.findoc %} · <a href="{{ prefix }}/doc/{{ f.findoc }}">{{ f.fincode }}</a>{% elif f.bank_txn_id %} · <a href="{{ prefix }}/bank?status=issues#t{{ f.bank_txn_id }}">{{ _('bank line') }}</a>{% endif %}</div>
+  </div>
+</div>
+{% include "partials/finding_body.html" %}
+{% endblock %}

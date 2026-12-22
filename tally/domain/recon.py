@@ -13,6 +13,7 @@ from sqlalchemy import text
 
 from .. import db
 from ..config import settings
+from ..db import fold
 from .rules import RULES
 
 EU = {"AT", "BE", "BG", "CY", "CZ", "DE", "DK", "EE", "ES", "FI", "FR", "HR", "HU", "IE", "IT", "LT", "LU", "LV", "MT", "NL", "PL",
@@ -28,6 +29,13 @@ def eur(v: float, lang: str = "el") -> str:
     return ("-" if v < 0 else "") + "€" + s
 
 
+def vat_words(v: float, lang: str = "el") -> str:
+    """A month's VAT the way the return says it: an amount to pay, or a credit; never a negative payable."""
+    if v < 0:
+        return f"πιστωτικό υπόλοιπο {eur(-v)}" if lang == "el" else f"a credit of {eur(-v, 'en')}"
+    return f"προς απόδοση {eur(v)}" if lang == "el" else f"{eur(v, 'en')} payable"
+
+
 def d_(v) -> date:
     return v if isinstance(v, date) else date.fromisoformat(str(v)[:10])
 
@@ -37,12 +45,6 @@ def afm_valid(v: str | None) -> bool:
         return False
     d = list(map(int, v))
     return sum(x * 2 ** (8 - i) for i, x in enumerate(d[:8])) % 11 % 10 == d[8]
-
-
-def fold(s: str | None) -> str:
-    """Capitals without accents, as banks print names."""
-    import unicodedata
-    return "".join(c for c in unicodedata.normalize("NFD", (s or "").upper()) if unicodedata.category(c) != "Mn")
 
 
 def norm_no(v: str | None) -> str:
@@ -58,17 +60,36 @@ class Out:
         self.findings: list[dict] = []
         self.mm: list[dict] = []
         self.bm: list[dict] = []
+        self.keys: set[str] = set()
 
     def f(self, rule: str, el: str, en: str, *, ref_date=None, trdr=None, findoc=None, mydata_id=None, bank_txn_id=None,
           amount=None, vat=0.0):
         r = RULES[rule]
-        self.findings.append(dict(area=r.area, rule=rule, severity=r.severity, ref_date=ref_date, trdr=trdr, findoc=findoc,
+        # the same finding gets the same key at every run, so that what people noted about it stays with it
+        what = (f"d{findoc}" if findoc else f"m{mydata_id}" if mydata_id else f"b{bank_txn_id}" if bank_txn_id
+                else f"t{trdr}" if trdr else f"{ref_date:%Y%m}" if ref_date else "x")
+        key, n = f"{rule}-{what}", 1
+        while key in self.keys:
+            n += 1
+            key = f"{rule}-{what}-{n}"
+        self.keys.add(key)
+        self.findings.append(dict(key=key, area=r.area, rule=rule, severity=r.severity, ref_date=ref_date, trdr=trdr, findoc=findoc,
                                   mydata_id=mydata_id, bank_txn_id=bank_txn_id, amount=None if amount is None else round(amount, 2),
-                                  vat_at_risk=round(vat or 0.0, 2), msg_el=el, msg_en=en, action_el=r.action_el, action_en=r.action_en))
+                                  vat_at_risk=round(vat or 0.0, 2), msg_el=el, msg_en=en, action_el=r.action_el, action_en=r.action_en, cause=None))
+
+
+def stamp() -> str:
+    """Now, on the data's day: the books are as of `settings.as_of`, so a run or a decision is dated then, at the clock's time."""
+    return datetime.combine(settings.as_of, datetime.now().time()).isoformat(timespec="seconds")
 
 
 def run() -> dict:
-    started = datetime.now().isoformat(timespec="seconds")
+    with db.write() as c:
+        return _run(c)
+
+
+def _run(c) -> dict:
+    started = stamp()
     as_of = settings.as_of
     out = Out()
     trdr = {t["TRDR"]: t for t in db.q("SELECT * FROM TRDR")}
@@ -80,27 +101,31 @@ def run() -> dict:
         m["issue_date"] = d_(m["issue_date"])
 
     _sales_vs_mydata(out, docs, md, trdr, as_of)
-    _purchases_vs_mydata(out, docs, md, trdr)
+    _deliveries(out, docs, md, trdr, as_of)
+    _purchases_vs_mydata(out, docs, md, trdr, own_vat())
     _bank(out, docs, trdr, as_of)
     _compliance(out, docs, trdr)
     _vat(out, docs, md, as_of)
+    _by_cause(out, md, trdr)
 
-    with db.engine.begin() as c:
-        for t in ("finding", "bank_match", "mydata_match"):
-            c.execute(text(f"DELETE FROM {t}"))
-        if out.findings:
-            cols = list(out.findings[0].keys())
-            c.execute(text(f"INSERT INTO finding ({', '.join(cols)}) VALUES ({', '.join(':' + k for k in cols)})"), out.findings)
-        if out.mm:
-            c.execute(text("INSERT INTO mydata_match (findoc, mydata_id, how) VALUES (:findoc, :mydata_id, :how)"), out.mm)
-        if out.bm:
-            c.execute(text("INSERT INTO bank_match (bank_txn_id, findoc, how, diff, score) VALUES (:bank_txn_id, :findoc, :how, :diff, :score)"),
-                      out.bm)
-        matched_bank = len({b["bank_txn_id"] for b in out.bm})
-        c.execute(text("INSERT INTO run_log (started, finished, findings, matched_bank, matched_mydata) VALUES (:s, :f, :n, :b, :m)"),
-                  dict(s=started, f=datetime.now().isoformat(timespec="seconds"), n=len(out.findings), b=matched_bank, m=len(out.mm)))
+    for t in ("finding", "bank_match", "mydata_match"):
+        c.execute(text(f"DELETE FROM {t}"))
+    if out.findings:
+        cols = list(out.findings[0].keys())
+        c.execute(text(f"INSERT INTO finding ({', '.join(cols)}) VALUES ({', '.join(':' + k for k in cols)})"), out.findings)
+        # somebody said it was fixed and it is still here: the lists say so, the decision itself is theirs to change
+        c.execute(text("UPDATE finding_state SET again = 1 WHERE status = 'fixed' AND key IN (SELECT key FROM finding)"))
+    if out.mm:
+        c.execute(text("INSERT INTO mydata_match (findoc, mydata_id, how) VALUES (:findoc, :mydata_id, :how)"), out.mm)
+    if out.bm:
+        c.execute(text("INSERT INTO bank_match (bank_txn_id, findoc, how, diff, score) VALUES (:bank_txn_id, :findoc, :how, :diff, :score)"),
+                  out.bm)
+    shown = sum(1 for f in out.findings if not f["cause"])
+    matched_bank = len({b["bank_txn_id"] for b in out.bm})
+    c.execute(text("INSERT INTO run_log (started, finished, findings, matched_bank, matched_mydata) VALUES (:s, :f, :n, :b, :m)"),
+              dict(s=started, f=stamp(), n=shown, b=matched_bank, m=len(out.mm)))
     v = verify()
-    return {"findings": len(out.findings), "matched_bank": matched_bank, "matched_mydata": len(out.mm), **v}
+    return {"findings": shown, "matched_bank": matched_bank, "matched_mydata": len(out.mm), **v}
 
 
 def verify() -> dict:
@@ -164,11 +189,23 @@ def _sales_vs_mydata(out: Out, docs, md, trdr, as_of: date) -> None:
                   f"{d['FINCODE']} ({name}): cancelled in the ERP; MARK {m['mark']} still counts {eur(m['total'], 'en')}.",
                   ref_date=d["TRNDATE"], trdr=d["TRDR"], findoc=d["FINDOC"], mydata_id=m["id"], amount=m["total"], vat=m["vat"])
             continue
+        if d["ISCANCEL"]:
+            continue  # cancelled on both sides: nothing to compare
+        if m["cancelled"]:
+            out.f("S10", f"{d['FINCODE']} ({name}) {eur(d['SUMAMNT'])}: ο MARK {m['mark']} ακυρώθηκε στο myDATA, το παραστατικό μετρά ακόμη στα βιβλία.",
+                  f"{d['FINCODE']} ({name}) {eur(d['SUMAMNT'], 'en')}: MARK {m['mark']} was cancelled in myDATA; the books still count the document.",
+                  ref_date=d["TRNDATE"], trdr=d["TRDR"], findoc=d["FINDOC"], mydata_id=m["id"], amount=d["SUMAMNT"], vat=d["VATAMNT"])
+            continue
         dn, dv = round(d["NETAMNT"] - m["net"], 2), round(d["VATAMNT"] - m["vat"], 2)
         if abs(dn) > settings.amount_tolerance or abs(dv) > settings.amount_tolerance:
             out.f("S02", f"{d['FINCODE']} ({name}): ERP καθαρό {eur(d['NETAMNT'])} / ΦΠΑ {eur(d['VATAMNT'])}, myDATA {eur(m['net'])} / {eur(m['vat'])}.",
                   f"{d['FINCODE']} ({name}): ERP net {eur(d['NETAMNT'], 'en')} / VAT {eur(d['VATAMNT'], 'en')}, myDATA {eur(m['net'], 'en')} / {eur(m['vat'], 'en')}.",
                   ref_date=d["TRNDATE"], trdr=d["TRDR"], findoc=d["FINDOC"], mydata_id=m["id"], amount=dn + dv, vat=abs(dv))
+        if (d["SOSOURCE"] == 1351 and m["inv_type"] == "1.1" and m.get("channel") == "erp"
+                and d["TRNDATE"] > settings.einvoice_erp_until):
+            out.f("S11", f"{d['FINCODE']} ({name}) {eur(d['SUMAMNT'])}: διαβιβάστηκε από το ERP, όχι μέσω παρόχου. Πρόστιμο έως {eur(d['VATAMNT'] / 2)}.",
+                  f"{d['FINCODE']} ({name}) {eur(d['SUMAMNT'], 'en')}: sent from the ERP, not through a provider. Fine up to {eur(d['VATAMNT'] / 2, 'en')}.",
+                  ref_date=d["TRNDATE"], trdr=d["TRDR"], findoc=d["FINDOC"], mydata_id=m["id"], amount=d["SUMAMNT"], vat=d["VATAMNT"])
         if d["SOSOURCE"] == 1351 and not m["classified"]:
             out.f("S06", f"{d['FINCODE']} ({name}): το myDATA δεν έχει χαρακτηρισμό εσόδου για {eur(m['net'])}.",
                   f"{d['FINCODE']} ({name}): myDATA holds no income classification for {eur(m['net'], 'en')}.",
@@ -196,9 +233,100 @@ def _sales_vs_mydata(out: Out, docs, md, trdr, as_of: date) -> None:
               ref_date=d["TRNDATE"], trdr=d["TRDR"], findoc=d["FINDOC"], amount=d["SUMAMNT"])
 
 
+# ---- delivery notes --------------------------------------------------------------------------------------------------
+def qty(v: float, unit: str | None, lang: str = "el") -> str:
+    s = f"{v:,.2f}".rstrip("0").rstrip(".")
+    if lang == "el":
+        s = f"{v:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".").rstrip("0").rstrip(",")
+    return f"{s} {unit or ''}".strip()
+
+
+def _deliveries(out: Out, docs, md, trdr, as_of: date) -> None:
+    """Three quantities that must agree: what the note says was loaded, what the customer confirmed, what was invoiced."""
+    notes = [d for d in docs if d["SOSOURCE"] == 1151 and not d["ISCANCEL"]]
+    if not notes:
+        return
+    mark_of = {x["findoc"]: m["mark"] for x in out.mm for m in [next((m for m in md if m["id"] == x["mydata_id"]), None)] if m}
+    lines = defaultdict(list)
+    for ln in db.q("""SELECT l.*, m.NAME, m.NAME_EN, m.MTRUNIT FROM MTRLINES l JOIN MTRL m ON m.MTRL = l.MTRL
+                      WHERE l.FINDOC IN (SELECT FINDOC FROM FINDOC WHERE SOSOURCE = 1151
+                                         UNION SELECT FINDOCS FROM FINDOC WHERE SOSOURCE = 1151 AND FINDOCS IS NOT NULL)
+                      ORDER BY l.FINDOC, l.LINENUM"""):
+        lines[ln["FINDOC"]].append(ln)
+    got = defaultdict(dict)
+    for r in db.q("SELECT * FROM delivery_receipt"):
+        got[r["mark"]][r["linenum"]] = r
+    for d in notes:
+        mark = mark_of.get(d["FINDOC"])
+        if not mark or d["TRNDATE"] < settings.receipts_from:
+            continue
+        name = trdr.get(d["TRDR"], {}).get("NAME", "")
+        if mark not in got:
+            if (as_of - d["TRNDATE"]).days > settings.receipt_grace_days:
+                out.f("D03", f"{d['FINCODE']} της {d['TRNDATE']:%d/%m/%Y} ({name}): καμία επιβεβαίωση παραλαβής.",
+                      f"{d['FINCODE']} of {d['TRNDATE']:%d/%m/%Y} ({name}): no receipt confirmed.",
+                      ref_date=d["TRNDATE"], trdr=d["TRDR"], findoc=d["FINDOC"], amount=d["SUMAMNT"])
+            continue
+        el, en, value, vat = [], [], 0.0, 0.0
+        for ln in lines[d["FINDOC"]]:
+            r = got[mark].get(ln["LINENUM"])
+            diff = round((r["qty"] if r else 0.0) - ln["QTY1"], 2)
+            if abs(diff) < 0.005:
+                continue
+            el.append(f"{ln['NAME']}: φορτώθηκαν {qty(ln['QTY1'], ln['MTRUNIT'])}, παραλήφθηκαν {qty(ln['QTY1'] + diff, ln['MTRUNIT'])}")
+            en.append(f"{ln['NAME_EN'] or ln['NAME']}: {qty(ln['QTY1'], ln['MTRUNIT'], 'en')} loaded, {qty(ln['QTY1'] + diff, ln['MTRUNIT'], 'en')} received")
+            value += diff * ln["PRICE"]
+            vat += diff * ln["PRICE"] * ln["VATPRC"] / 100
+        if el:
+            out.f("D01", f"{d['FINCODE']} ({name}). {'· '.join(el)}. Αξία διαφοράς {eur(value)}.",
+                  f"{d['FINCODE']} ({name}). {'; '.join(en)}. Value of the difference {eur(value, 'en')}.",
+                  ref_date=d["TRNDATE"], trdr=d["TRDR"], findoc=d["FINDOC"], amount=value, vat=abs(vat))
+    by_invoice = defaultdict(list)
+    for d in notes:
+        if d["FINDOCS"]:
+            by_invoice[d["FINDOCS"]].append(d)
+    doc_by = {d["FINDOC"]: d for d in docs}
+    for inv_id, ns in by_invoice.items():
+        inv = doc_by.get(inv_id)
+        if not inv or inv["ISCANCEL"]:
+            continue
+        loaded, billed, price = defaultdict(float), defaultdict(float), {}
+        for n in ns:
+            for ln in lines[n["FINDOC"]]:
+                loaded[ln["MTRL"]] += ln["QTY1"]
+        for ln in lines[inv_id]:
+            billed[ln["MTRL"]] += ln["QTY1"]
+            price[ln["MTRL"]] = ln
+        el, en, value, vat = [], [], 0.0, 0.0
+        for item in set(loaded) | set(billed):
+            diff = round(billed[item] - loaded[item], 2)
+            ln = price.get(item) or next(x for n in ns for x in lines[n["FINDOC"]] if x["MTRL"] == item)
+            if abs(diff) < 0.005:
+                continue
+            el.append(f"{ln['NAME']}: δελτία {qty(loaded[item], ln['MTRUNIT'])}, τιμολόγιο {qty(billed[item], ln['MTRUNIT'])}")
+            en.append(f"{ln['NAME_EN'] or ln['NAME']}: notes {qty(loaded[item], ln['MTRUNIT'], 'en')}, invoice {qty(billed[item], ln['MTRUNIT'], 'en')}")
+            value += diff * ln["PRICE"]
+            vat += diff * ln["PRICE"] * ln["VATPRC"] / 100
+        if el:
+            name = trdr.get(inv["TRDR"], {}).get("NAME", "")
+            out.f("D02", f"{inv['FINCODE']} ({name}). {'· '.join(el)}. Αξία διαφοράς {eur(value)}.",
+                  f"{inv['FINCODE']} ({name}). {'; '.join(en)}. Value of the difference {eur(value, 'en')}.",
+                  ref_date=inv["TRNDATE"], trdr=inv["TRDR"], findoc=inv["FINDOC"], amount=value, vat=abs(vat))
+
+
 # ---- purchases -------------------------------------------------------------------------------------------------------
-def _purchases_vs_mydata(out: Out, docs, md, trdr) -> None:
-    expense = [m for m in md if m["direction"] == "expense"]
+def own_vat() -> dict[int, float]:
+    """The VAT the company accounts for itself on each intra-EU purchase: every line at its item's rate."""
+    return {r["FINDOC"]: r["vat"] for r in db.q("""
+        SELECT l.FINDOC, round(sum(l.LINEVAL * m.VATPRC / 100), 2) AS vat FROM MTRLINES l JOIN MTRL m ON m.MTRL = l.MTRL
+        JOIN FINDOC f ON f.FINDOC = l.FINDOC JOIN TRDR t ON t.TRDR = f.TRDR
+        WHERE f.SOSOURCE = 1251 AND t.COUNTRY <> 'GR' GROUP BY l.FINDOC""")}
+
+
+def _purchases_vs_mydata(out: Out, docs, md, trdr, rc: dict[int, float]) -> None:
+    # a record the supplier cancelled supports no deduction: it matches nothing, and the booked invoice comes out as P02
+    expense = [m for m in md if m["direction"] == "expense" and not m["cancelled"]]
+    cancelled = {m["mark"] for m in md if m["direction"] == "expense" and m["cancelled"]}
     by_mark = {m["mark"]: m for m in expense}
     by_afm_no: dict[tuple, list[dict]] = defaultdict(list)
     by_no_total: dict[tuple, list[dict]] = defaultdict(list)
@@ -212,6 +340,8 @@ def _purchases_vs_mydata(out: Out, docs, md, trdr) -> None:
     dups: set[int] = set()
     for d in purchases:
         k = (d["TRDR"], norm_no(d["SUPINV"]))
+        if not k[1]:
+            continue  # no supplier number in the ERP: nothing to compare
         if k in seen:
             first = seen[k]
             dups.add(d["FINDOC"])
@@ -229,11 +359,12 @@ def _purchases_vs_mydata(out: Out, docs, md, trdr) -> None:
         foreign = t["COUNTRY"] != "GR"
         m = by_mark.get(d["MYDATA_MARK"]) if d["MYDATA_MARK"] else None
         how = "mark"
-        if m is None:
-            cands = [x for x in by_afm_no.get((t["AFM"], digits(d["SUPINV"].rsplit("-", 1)[-1])), []) if x["id"] not in used]
+        number = digits((d["SUPINV"] or "").rsplit("-", 1)[-1])
+        if m is None and number:
+            cands = [x for x in by_afm_no.get((t["AFM"], number), []) if x["id"] not in used]
             m, how = (cands[0], "afm+number") if cands else (None, "")
-        if m is None and not foreign:
-            cands = [x for x in by_no_total.get((digits(d["SUPINV"].rsplit("-", 1)[-1]), round(d["SUMAMNT"], 2)), [])
+        if m is None and number and not foreign:
+            cands = [x for x in by_no_total.get((number, round(d["SUMAMNT"], 2)), [])
                      if x["id"] not in used and x["issuer_afm"] != t["AFM"] and fuzz.token_set_ratio(x["issuer_name"], name) > 80]
             if cands:
                 m, how = cands[0], "number+amount"
@@ -242,12 +373,14 @@ def _purchases_vs_mydata(out: Out, docs, md, trdr) -> None:
                       ref_date=d["TRNDATE"], trdr=d["TRDR"], findoc=d["FINDOC"], mydata_id=m["id"], amount=d["SUMAMNT"])
         if m is None:
             if foreign:
-                out.f("P06", f"{d['FINCODE']} ({name}) {eur(d['NETAMNT'])}: το 14.1 δεν διαβιβάστηκε· ΦΠΑ αυτοπαράδοσης {eur(d['NETAMNT'] * 0.13)}.",
-                      f"{d['FINCODE']} ({name}) {eur(d['NETAMNT'], 'en')}: the 14.1 was not transmitted; reverse-charge VAT {eur(d['NETAMNT'] * 0.13, 'en')}.",
-                      ref_date=d["TRNDATE"], trdr=d["TRDR"], findoc=d["FINDOC"], amount=d["NETAMNT"], vat=round(d["NETAMNT"] * 0.13, 2))
+                out.f("P06", f"{d['FINCODE']} ({name}) {eur(d['NETAMNT'])}: το 14.1 δεν διαβιβάστηκε· ΦΠΑ αυτοπαράδοσης {eur(rc.get(d['FINDOC'], 0))}.",
+                      f"{d['FINCODE']} ({name}) {eur(d['NETAMNT'], 'en')}: the 14.1 was not transmitted; reverse-charge VAT {eur(rc.get(d['FINDOC'], 0), 'en')}.",
+                      ref_date=d["TRNDATE"], trdr=d["TRDR"], findoc=d["FINDOC"], amount=d["NETAMNT"], vat=rc.get(d["FINDOC"], 0))
             else:
-                out.f("P02", f"{d['FINCODE']} = {d['SUPINV']} του {name}, {eur(d['SUMAMNT'])}: δεν υπάρχει στο myDATA. ΦΠΑ {eur(d['VATAMNT'])} σε κίνδυνο.",
-                      f"{d['FINCODE']} = {d['SUPINV']} from {name}, {eur(d['SUMAMNT'], 'en')}: not in myDATA. VAT {eur(d['VATAMNT'], 'en')} at risk.",
+                why_el, why_en = (("ακυρώθηκε στο myDATA", "cancelled in myDATA") if d["MYDATA_MARK"] in cancelled
+                                  else ("δεν υπάρχει στο myDATA", "not in myDATA"))
+                out.f("P02", f"{d['FINCODE']} = {d['SUPINV'] or '-'} του {name}, {eur(d['SUMAMNT'])}: {why_el}. ΦΠΑ {eur(d['VATAMNT'])} σε κίνδυνο.",
+                      f"{d['FINCODE']} = {d['SUPINV'] or '-'} from {name}, {eur(d['SUMAMNT'], 'en')}: {why_en}. VAT {eur(d['VATAMNT'], 'en')} at risk.",
                       ref_date=d["TRNDATE"], trdr=d["TRDR"], findoc=d["FINDOC"], amount=d["SUMAMNT"], vat=d["VATAMNT"])
             continue
         used.add(m["id"])
@@ -354,7 +487,8 @@ def _bank(out: Out, docs, trdr, as_of: date) -> None:
             by_amount[(d["BANKACC"], round(signed(d), 2))].append(d)
     window = timedelta(days=settings.bank_date_window_days)
 
-    def evidence(t, d) -> float:
+    def identity(t, d) -> float:
+        """How surely the line and the entry concern the same payer or payee, whatever the dates."""
         s = 0.0
         tr = trdr.get(d["TRDR"]) if d["TRDR"] else None
         ref = (t["reference"] or "") + " " + (t["description"] or "")
@@ -369,8 +503,10 @@ def _bank(out: Out, docs, trdr, as_of: date) -> None:
         if d["SOSOURCE"] == 1412:
             kw = {"ΜΙΣΘΟΔΟΣΙΑ": "Μισθοδοσία", "ΕΦΚΑ": "ΕΦΚΑ", "ΑΑΔΕ": "ΦΠΑ", "ΤΟΚΟΙ": "τόκοι"}
             s += 3 if any(k in (t["description"] or "") and v in (d["COMMENTS"] or "") for k, v in kw.items()) else 0
-        s -= abs((t["booked_on"] - d["TRNDATE"]).days) * 0.2
         return s
+
+    def evidence(t, d) -> float:
+        return identity(t, d) - abs((t["booked_on"] - d["TRNDATE"]).days) * 0.2
 
     pairs = []
     for t in txns:
@@ -396,7 +532,8 @@ def _bank(out: Out, docs, trdr, as_of: date) -> None:
             short = round(d["SUMAMNT"] - t["amount"], 2)
             if 0 < short <= settings.fee_withheld_max and abs(t["booked_on"] - d["TRNDATE"]) <= window:
                 e = evidence(t, d)
-                if e >= 2 and (best is None or e > best[0]):
+                # a name that agrees by 90 % is enough (as in _who); the date only ranks the candidates
+                if identity(t, d) >= 1.8 and (best is None or e > best[0]):
                     best = (e, d, short)
         if best:
             e, d, short = best
@@ -506,10 +643,10 @@ def _subset(invs: list[dict], amount: float) -> list[dict] | None:
 # ---- compliance ------------------------------------------------------------------------------------------------------
 def _compliance(out: Out, docs, trdr) -> None:
     for d in docs:
-        if d["SOSOURCE"] in (1381, 1281) and d["PAYMODE"] == "Μετρητά" and d["SUMAMNT"] >= settings.cash_limit and not d["ISCANCEL"]:
+        if d["SOSOURCE"] in (1381, 1281) and d["PAYMODE"] == "Μετρητά" and d["SUMAMNT"] > settings.cash_limit and not d["ISCANCEL"]:
             name = trdr[d["TRDR"]]["NAME"]
             kind_el, kind_en = ("είσπραξη από", "receipt from") if d["SOSOURCE"] == 1381 else ("πληρωμή σε", "payment to")
-            out.f("C01", f"{d['FINCODE']} της {d['TRNDATE']:%d/%m/%Y}: {kind_el} {name} {eur(d['SUMAMNT'])} σε μετρητά.",
+            out.f("C04" if d["SOSOURCE"] == 1381 else "C01", f"{d['FINCODE']} της {d['TRNDATE']:%d/%m/%Y}: {kind_el} {name} {eur(d['SUMAMNT'])} σε μετρητά.",
                   f"{d['FINCODE']} of {d['TRNDATE']:%d/%m/%Y}: {kind_en} {name} {eur(d['SUMAMNT'], 'en')} in cash.",
                   ref_date=d["TRNDATE"], trdr=d["TRDR"], findoc=d["FINDOC"], amount=d["SUMAMNT"])
     for t in trdr.values():
@@ -522,12 +659,35 @@ def _compliance(out: Out, docs, trdr) -> None:
                   f"Customer {t['CODE']} {t['NAME']} ({t['COUNTRY']}): EU VAT number \"{t['AFM']}\" has no valid form.", trdr=t["TRDR"])
 
 
+def _by_cause(out: Out, md, trdr) -> None:
+    """One wrong tax number on a supplier's record is one mistake to correct, however many invoices show it."""
+    issuer = {m["id"]: m["issuer_afm"] for m in md}
+    groups = defaultdict(list)
+    for f in out.findings:
+        if f["rule"] == "P08":
+            groups[(f["trdr"], issuer[f["mydata_id"]])].append(f)
+    invalid = {f["trdr"]: f for f in out.findings if f["rule"] == "C02"}
+    for (tid, afm), fs in groups.items():
+        t, n = trdr[tid], len(fs)
+        bad = invalid.get(tid)
+        last = max(fs, key=lambda f: f["ref_date"])
+        out.f("P08", f"{t['NAME']}: στο ERP ο ΑΦΜ είναι {t['AFM']}{' (δεν περνά τον έλεγχο ψηφίου)' if bad else ''}, ο προμηθευτής διαβιβάζει με {afm}. "
+                     f"Μία διόρθωση στην καρτέλα του· {'εμφανίζεται σε 1 παραστατικό' if n == 1 else f'εμφανίζεται σε {n} παραστατικά'}.",
+              f"{t['NAME']}: the ERP has tax number {t['AFM']}{' (fails the check digit)' if bad else ''}; the supplier transmits as {afm}. "
+              f"One correction on its record; it shows on {n} document{'' if n == 1 else 's'}.",
+              ref_date=last["ref_date"], trdr=tid, amount=sum(f["amount"] or 0 for f in fs))
+        root = out.findings[-1]
+        for f in fs + ([bad] if bad else []):
+            f["cause"] = root["key"]
+
+
 # ---- VAT -------------------------------------------------------------------------------------------------------------
 def vat_months(docs=None, md=None) -> list[dict]:
     """Output and input VAT per month, from the books and from myDATA, side by side."""
     docs = docs if docs is not None else [dict(d, TRNDATE=d_(d["TRNDATE"])) for d in db.q("SELECT * FROM FINDOC")]
     md = md if md is not None else [dict(m, issue_date=d_(m["issue_date"])) for m in db.q("SELECT * FROM mydata_doc")]
     foreign = {t["TRDR"] for t in db.q("SELECT TRDR FROM TRDR WHERE COUNTRY <> 'GR'")}
+    rc = own_vat()
     rows: dict[str, dict] = defaultdict(lambda: dict(out_books=0.0, in_books=0.0, rc_books=0.0, out_md=0.0, in_md=0.0, rc_md=0.0,
                                                      sales_net=0.0, purch_net=0.0))
     for d in docs:
@@ -540,7 +700,7 @@ def vat_months(docs=None, md=None) -> list[dict]:
             rows[k]["sales_net"] += sg * d["NETAMNT"]
         elif d["SOSOURCE"] == 1251:
             if d["TRDR"] in foreign:
-                rows[k]["rc_books"] += round(d["NETAMNT"] * 0.13, 2)
+                rows[k]["rc_books"] += rc.get(d["FINDOC"], 0.0)
             else:
                 rows[k]["in_books"] += sg * d["VATAMNT"]
             rows[k]["purch_net"] += sg * d["NETAMNT"]
@@ -573,8 +733,8 @@ def _vat(out: Out, docs, md, as_of: date) -> None:
             continue
         if abs(r["diff"]) > 1 or abs(r["rc_diff"]) > 1:
             y, m = map(int, r["month"].split("-"))
-            out.f("V01", f"{m:02d}/{y}: ΦΠΑ προς απόδοση {eur(r['payable_books'])} κατά τα βιβλία, {eur(r['payable_md'])} κατά το myDATA (διαφορά {eur(r['diff'])})."
+            out.f("V01", f"{m:02d}/{y}: ΦΠΑ {vat_words(r['payable_books'])} κατά τα βιβλία, {vat_words(r['payable_md'])} κατά το myDATA (διαφορά {eur(r['diff'])})."
                          + (f" Αυτοπαράδοση: διαφορά {eur(r['rc_diff'])}." if abs(r["rc_diff"]) > 1 else ""),
-                  f"{m:02d}/{y}: VAT payable {eur(r['payable_books'], 'en')} per the books, {eur(r['payable_md'], 'en')} per myDATA (difference {eur(r['diff'], 'en')})."
+                  f"{m:02d}/{y}: VAT: {vat_words(r['payable_books'], 'en')} per the books, {vat_words(r['payable_md'], 'en')} per myDATA (difference {eur(r['diff'], 'en')})."
                   + (f" Reverse charge: difference {eur(r['rc_diff'], 'en')}." if abs(r["rc_diff"]) > 1 else ""),
                   ref_date=date(y, m, 1), amount=r["diff"], vat=abs(r["diff"]) + abs(r["rc_diff"]))

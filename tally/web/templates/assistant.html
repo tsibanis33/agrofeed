@@ -1,46 +1,25 @@
 {% extends "base.html" %}
-{% from "partials/macros.html" import page_intro %}
+{% from "partials/macros.html" import info, term with context %}
 {% block title %}{{ _('Assistant') }}{% endblock %}
 {% block content %}
-<div class="page-head"><div><h1>{{ _('Assistant') }}</h1><div class="sub">{{ _('The same data, for the AI assistant the company already uses: questions in plain Greek or English, answers with the documents behind them.') }}</div></div></div>
-{{ page_intro(_('The assistant connects through MCP, the open standard for giving an assistant read-only tools. Below, each tool can be run by hand to see exactly what the assistant receives. <b>Try:</b> “Πώς είμαστε σήμερα”, then “Τράπεζα” with <code>unmatched</code>.')) }}
-
-<div class="two-col" style="align-items:start">
-  <div class="panel">
-    <div class="panel-head"><h2>{{ _('Questions it answers') }}</h2></div>
-    <ul class="ba-list">{% for el, en in examples %}<li>{{ el if lang == 'el' else en }}</li>{% endfor %}</ul>
-  </div>
-  <div class="panel">
-    <div class="panel-head"><h2>{{ _('Connect an assistant') }}</h2></div>
-    <div class="panel-body">
-      <p>{{ _('Network address of the server (read-only, every call logged):') }}</p>
-      <pre class="tool-out">{{ mcp_url }}</pre>
-      <p style="margin-top:10px">{{ _('For a desktop assistant that starts the server itself, add to its MCP configuration:') }}</p>
-      <pre class="tool-out">{"mcpServers": {"tally": {"command": "tally", "args": ["mcp"]}}}</pre>
-      <p class="hint" style="margin-top:10px">{{ _('In production the server sits behind the company sign-in and sees only what the user may see.') }}</p>
-    </div>
-  </div>
-</div>
-
-<div class="panel" style="margin-top:20px">
-  <div class="panel-head"><h2>{{ _('Tools') }}</h2><span class="hint">{{ tools|length }} + schema, run_sql, find_partner</span></div>
-  <div class="panel-body">
-    <form method="get" class="ask" style="margin-bottom:14px">
-      <select name="tool">{% for name, argname, el, en in tools %}<option value="{{ name }}" {% if name == tool %}selected{% endif %}>{{ name }}{% if argname %} ({{ argname }}){% endif %}</option>{% endfor %}</select>
-      <input type="text" name="arg" value="{{ arg }}" placeholder="{{ _('argument, if the tool takes one') }}">
-      <button class="btn primary" type="submit">{{ _('Run') }}</button>
+<div class="page-head"><h1>{{ _('Assistant') }}{{ info(_('The read-only tools an AI assistant uses on these data. Run one to see exactly what it receives.')) }}</h1></div>
+<div class="panel">
+  <div class="panel-head">
+    <form method="get" class="filters">
+      <select name="tool" aria-label="{{ _('Tools') }}">{% for name, argname, el, en in tools %}<option value="{{ name }}" {% if name == tool %}selected{% endif %}>{{ el if lang == 'el' else en }}</option>{% endfor %}</select>
+      <input type="text" name="arg" value="{{ arg }}" aria-label="{{ _('Argument') }}" placeholder="{{ _('Argument') }}">
+      <button class="btn" type="submit">{{ _('Run') }}</button>
     </form>
-    <div class="tool-list">
-      {% for name, argname, el, en in tools %}
-      <form method="get"><input type="hidden" name="tool" value="{{ name }}"><button type="submit"><b>{{ name }}</b><span>{{ el if lang == 'el' else en }}</span></button></form>
-      {% endfor %}
-    </div>
   </div>
-  {% if out %}
-  <div class="panel-body" style="border-top:1px solid var(--rule-2)">
-    <p class="eyebrow">{{ tool }}{% if arg %}({{ arg }}){% endif %} → {{ _('what the assistant receives') }}</p>
-    <pre class="tool-out">{{ out }}</pre>
-  </div>
-  {% endif %}
+  {% if out %}<div class="panel-body"><pre class="tool-out" tabindex="0">{{ out }}</pre></div>{% endif %}
 </div>
+<details class="panel"><summary>{{ _('Connect an assistant') }}</summary>
+  <div class="panel-body"><dl class="kv">
+    <dt>{{ term(_('Network'), 'mcp_network') }}</dt><dd><code>{{ mcp_url }}</code></dd>
+    <dt>{{ term(_('Desktop'), 'mcp_desktop') }}</dt><dd><code>{"mcpServers": {"tally": {"command": "tally", "args": ["mcp"]}}}</code></dd>
+  </dl></div>
+</details>
+<details class="panel"><summary>{{ _('Example questions') }}</summary>
+  <ul class="plain-list">{% for el, en in examples %}<li>{{ el if lang == 'el' else en }}</li>{% endfor %}</ul>
+</details>
 {% endblock %}

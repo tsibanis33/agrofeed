@@ -1,5 +1,5 @@
-tally.db
-tally.db-*
+tally*.db
+tally*.db-*
 tally-assistant.jsonl
 .venv/
 __pycache__/

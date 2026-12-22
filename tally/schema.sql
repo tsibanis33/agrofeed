@@ -3,20 +3,20 @@
 -- 2. What the outside sources hold: the tax authority's myDATA lists and the bank statements.
 -- 3. What the reconciliation derives; rebuilt by `tally run`.
 
-DROP TABLE IF EXISTS finding; DROP TABLE IF EXISTS bank_match; DROP TABLE IF EXISTS mydata_match;
+DROP TABLE IF EXISTS finding_state; DROP TABLE IF EXISTS export_batch; DROP TABLE IF EXISTS delivery_receipt; DROP TABLE IF EXISTS finding; DROP TABLE IF EXISTS bank_match; DROP TABLE IF EXISTS mydata_match;
 DROP TABLE IF EXISTS run_log; DROP TABLE IF EXISTS planted;
 DROP TABLE IF EXISTS bank_txn; DROP TABLE IF EXISTS bank_account; DROP TABLE IF EXISTS mydata_doc;
 DROP TABLE IF EXISTS TRDTRNMATCH; DROP TABLE IF EXISTS MTRLINES; DROP TABLE IF EXISTS FINDOC;
 DROP TABLE IF EXISTS MTRL; DROP TABLE IF EXISTS TRDR; DROP TABLE IF EXISTS COMPANY;
 
 -- ===== 1. ERP copy =====
-CREATE TABLE COMPANY (COMPANY INTEGER PRIMARY KEY, NAME TEXT, AFM TEXT, IRSDATA TEXT, CITY TEXT);
+CREATE TABLE COMPANY (COMPANY INTEGER PRIMARY KEY, NAME TEXT, NAME_EN TEXT, AFM TEXT, IRSDATA TEXT, CITY TEXT);
 
 -- traders: SODTYPE 13 customer, 12 supplier
 CREATE TABLE TRDR (
   TRDR INTEGER PRIMARY KEY, SODTYPE INTEGER NOT NULL, CODE TEXT NOT NULL, NAME TEXT NOT NULL,
   AFM TEXT, IRSDATA TEXT, COUNTRY TEXT NOT NULL DEFAULT 'GR', CITY TEXT, TRDCATEGORY TEXT,
-  PAYMENTDAYS INTEGER, CRDLIMIT REAL, IBAN TEXT, PAYMODE TEXT, ISACTIVE INTEGER DEFAULT 1);
+  PAYMENTDAYS INTEGER, CRDLIMIT REAL, IBAN TEXT, PAYMODE TEXT, EMAIL TEXT, ISACTIVE INTEGER DEFAULT 1);
 CREATE INDEX ix_trdr_afm ON TRDR(AFM);
 
 -- items and services
@@ -55,8 +55,13 @@ CREATE TABLE mydata_doc (
   id INTEGER PRIMARY KEY, direction TEXT NOT NULL, mark TEXT NOT NULL UNIQUE, inv_type TEXT NOT NULL,
   issuer_afm TEXT, issuer_name TEXT, counter_afm TEXT, counter_name TEXT, counter_country TEXT,
   series TEXT, aa TEXT, issue_date DATE NOT NULL, net REAL, vat REAL, total REAL,
-  classified INTEGER DEFAULT 0, classification TEXT, cancelled INTEGER DEFAULT 0, related_mark TEXT);
+  classified INTEGER DEFAULT 0, classification TEXT, cancelled INTEGER DEFAULT 0, related_mark TEXT,
+  channel TEXT);  -- how an income document was issued: provider, timologio (the tax authority's own application) or erp
 CREATE INDEX ix_md_dir ON mydata_doc(direction, issue_date);
+
+-- what the receiver confirmed for each line of a digital delivery note (loading and receipt, phase B of the delivery note)
+CREATE TABLE delivery_receipt (id INTEGER PRIMARY KEY, mark TEXT NOT NULL, linenum INTEGER NOT NULL, qty REAL NOT NULL, received_on DATE);
+CREATE INDEX ix_receipt_mark ON delivery_receipt(mark);
 
 CREATE TABLE bank_account (
   id INTEGER PRIMARY KEY, name TEXT NOT NULL, iban TEXT NOT NULL, currency TEXT DEFAULT 'EUR',
@@ -81,13 +86,24 @@ CREATE TABLE mydata_match (
 CREATE INDEX ix_mm_doc ON mydata_match(findoc);
 CREATE INDEX ix_mm_md ON mydata_match(mydata_id);
 
--- area: sales, purchases, bank, vat, compliance
+-- area: sales, purchases, delivery, bank, vat, compliance. cause: the key of the finding this one comes from (one wrong tax
+-- number shows on every invoice of the supplier); the lists and the counts show the cause only, and its decision covers both.
 CREATE TABLE finding (
-  id INTEGER PRIMARY KEY, area TEXT NOT NULL, rule TEXT NOT NULL, severity TEXT NOT NULL,
+  id INTEGER PRIMARY KEY, key TEXT NOT NULL, area TEXT NOT NULL, rule TEXT NOT NULL, severity TEXT NOT NULL,
   ref_date DATE, trdr INTEGER, findoc INTEGER, mydata_id INTEGER, bank_txn_id INTEGER,
   amount REAL, vat_at_risk REAL DEFAULT 0, msg_el TEXT NOT NULL, msg_en TEXT NOT NULL,
-  action_el TEXT, action_en TEXT);
+  action_el TEXT, action_en TEXT, cause TEXT);
 CREATE INDEX ix_finding_area ON finding(area, rule);
+
+-- what people decided about a finding. The key names the same finding across runs (rule and what it points at), so the
+-- decision stays when the reconciliation runs again; new books start clean.
+-- partner: the customer or supplier chosen for an entry the bank line does not name. received: the document behind the entry is
+-- in our hands. exported: the export the entry went out with. again: marked fixed, yet the next reconciliation found it. Columns added later are also in db.UPGRADES.
+CREATE TABLE finding_state (key TEXT PRIMARY KEY, status TEXT NOT NULL DEFAULT 'open', assignee TEXT, note TEXT, updated TEXT,
+                            partner INTEGER, received INTEGER, exported TEXT, again INTEGER);
+
+-- every file of entries handed to the ERP, as it was: the entries leave the list once they are booked, the file stays
+CREATE TABLE export_batch (id TEXT PRIMARY KEY, entries INTEGER NOT NULL, content TEXT NOT NULL);
 
 CREATE TABLE run_log (id INTEGER PRIMARY KEY, started TEXT, finished TEXT, findings INTEGER, matched_bank INTEGER,
                       matched_mydata INTEGER);

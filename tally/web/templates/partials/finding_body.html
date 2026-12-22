@@ -1,0 +1,52 @@
+{% from "partials/macros.html" import term, th with context %}
+<div class="two-col">
+  <div class="panel">
+    <div class="panel-head"><h2>{{ term(_('Finding'), 'f_what') }}</h2></div>
+    <div class="panel-body"><dl class="kv">
+      <dt>{{ term(_('Found'), 'col_finding') }}</dt><dd>{{ loc(f, 'msg') }}</dd>
+      <dt>{{ term(_('To do'), 'f_action') }}</dt><dd>{{ loc(f, 'action') }}</dd>
+      {% if loc(RULES[f.rule]|basis, '') %}<dt>{{ term(_('Basis'), 'f_basis') }}</dt><dd>{{ loc(RULES[f.rule]|basis, '') }}</dd>{% endif %}
+      <dt>{{ term(_('Who acts'), 'col_owner') }}</dt><dd>{{ owner_label(RULES[f.rule]|owner) }}</dd>
+      {% if f.amount is not none %}<dt>{{ term(_('Amount'), 'col_find_amount') }}</dt><dd>{{ f.amount|money }}</dd>{% endif %}
+      {% if f.vat_at_risk %}<dt>{{ term(_('VAT at risk'), 'col_find_vat') }}</dt><dd>{{ f.vat_at_risk|money }}</dd>{% endif %}
+      {% if deadline %}<dt>{{ term(_('VAT return'), 'f_deadline') }}</dt><dd><a class="u" href="{{ prefix }}/month/{{ f.ref_date[:7] }}">{{ f.ref_date[:7]|month }}</a>, {{ _('due') }} {{ deadline|dt }}</dd>{% endif %}
+    </dl></div>
+  </div>
+  <div class="panel">
+    <div class="panel-head"><h2>{{ term(_('Decision'), 'f_decision') }}</h2>{% if f.updated %}<span class="muted">{{ f.updated[:10]|dt }} {{ f.updated[11:16] }}</span>{% endif %}</div>
+    <form class="panel-body stack" method="post" action="{{ prefix }}/finding/{{ f.key }}">
+      {% if refused %}<p class="t-error" role="alert">{{ refused }}</p>{% endif %}
+      {% if f.again %}<p class="t-error">{{ _('Marked as fixed, but the last reconciliation found it again.') }}</p>{% endif %}
+      {% if f.exported %}<p class="muted">{{ _('The entry has been exported to the ERP.') }}</p>{% endif %}
+      {% if entry and entry.needs_document %}<input type="hidden" name="received" value="0"><label class="tick"><input type="checkbox" name="received" value="1" {% if f.received %}checked{% endif %} {% if f.exported %}disabled{% endif %}><span class="about" tabindex="0" data-tip="{{ tip('e_received') }}">{{ _('We have received the document') }}</span></label>{% endif %}
+      {% if choices %}<label>{{ term(_('Customer of the entry') if entry.can_choose == 13 else _('Supplier of the entry'), 'e_partner') }}<select name="partner" {% if f.exported %}disabled{% endif %}><option value="0">{{ _('Choose') }}</option>{% for t in choices %}<option value="{{ t.TRDR }}" {% if t.TRDR == f.trdr %}selected{% endif %}>{{ t.NAME }} · {{ t.AFM }}</option>{% endfor %}</select></label>{% endif %}
+      <fieldset class="seg"><legend>{{ term(_('Status'), 'col_status') }}</legend>
+        {% for k in STATUSES if k != 'approved' or entry or f.status == k %}<label><input type="radio" name="status" value="{{ k }}" {% if f.status == k %}checked{% endif %}><span>{{ status_label(k) }}</span></label>{% endfor %}</fieldset>
+      <label>{{ term(_('Assigned to'), 'f_assignee') }}<input type="text" name="assignee" value="{{ f.assignee or '' }}" maxlength="60" list="people-{{ f.key }}" autocomplete="off"></label>
+      <label>{{ term(_('Note'), 'f_note') }}<textarea name="note" rows="3" maxlength="1000">{{ f.note or '' }}</textarea></label>
+      <datalist id="people-{{ f.key }}">{% for a in assignees %}<option value="{{ a }}"></option>{% endfor %}</datalist>
+      <div class="actions">{% if panel %}<button class="btn primary" type="submit" value="next">{{ _('Save and next') }}</button><button class="btn" type="submit" value="stay">{{ _('Save') }}</button>{% else %}<button class="btn primary" type="submit">{{ _('Save') }}</button>{% endif %}</div>
+    </form>
+  </div>
+</div>
+{% if shows_in %}
+<div class="panel">
+  <div class="panel-head"><h2>{{ term(_('Shows on'), 'f_shows_in') }}</h2><span class="muted">{{ shows_in|length }}</span></div>
+  <div class="table-wrap" tabindex="0"><table><tbody>{% for d in shows_in %}<tr><td><a href="{{ prefix }}/doc/{{ d.FINDOC }}">{{ d.FINCODE }}</a></td><td>{{ d.SUPINV or '' }}</td><td>{{ d.TRNDATE|dt }}</td><td class="num">{{ d.SUMAMNT|money }}</td></tr>{% endfor %}</tbody></table></div>
+</div>
+{% endif %}
+{% if entry %}
+<div class="panel">
+  <div class="panel-head"><h2>{{ term(_('Entry for the ERP'), 'e_entry') }}</h2><span class="muted">{{ loc(entry.kind, '') }}</span></div>
+  <div class="table-wrap" tabindex="0"><table>
+    <thead><tr>{{ th(_('Account'), 'e_account') }}{{ th(_('Name'), 'e_name') }}{{ th(_('Debit'), 'e_debit', true) }}{{ th(_('Credit'), 'e_credit', true) }}</tr></thead>
+    <tbody>{% for x in entry.lines %}<tr><td>{{ x.account }}</td><td>{{ x.el if lang == 'el' else x.en }}</td><td class="num">{{ x.debit|money if x.debit else '' }}</td><td class="num">{{ x.credit|money if x.credit else '' }}</td></tr>{% endfor %}</tbody>
+  </table></div>
+</div>
+{% endif %}
+{% if letter %}
+<div class="panel">
+  <div class="panel-head"><h2>{{ term(_('Letter to the supplier'), 'c_letter') }}</h2><a href="{{ prefix }}/chase#s{{ letter.trdr }}">{{ _('Suppliers to write to') }}</a></div>
+  <div class="panel-body"><pre class="letter">{{ loc(letter, 'body') }}</pre></div>
+</div>
+{% endif %}

@@ -15,17 +15,27 @@ class Settings(BaseSettings):
     as_of: date = date(2026, 12, 15)
     start: date = date(2025, 7, 1)
     # The company shown in the header and in the data. Coined by default; set your own for a call.
-    company_name: str = "Λιβαδόρα Ζωοτροφές Α.Ε."
-    company_name_en: str = "Livadora Feeds S.A."
+    company_name: str = "Λιβαδόρα Εμπορική Α.Ε."
+    company_name_en: str = "Livadora Trading S.A."
     company_afm: str = "099812345"
     company_city: str = "Λάρισα"
     default_lang: str = "el"
+    # further sample companies, for an accounting office that looks after several: each in its own database file
+    clients: int = 3
+
+    # e-invoicing: mandatory from this date for companies above EUR 1m (2023 revenue); the ERP route closed after the second
+    einvoice_from: date = date(2026, 3, 2)
+    einvoice_erp_until: date = date(2026, 5, 3)
+    # digital delivery note, phase B: receipts recorded from this date; mandatory from the second
+    receipts_from: date = date(2026, 11, 1)
+    receipts_mandatory: date = date(2027, 1, 1)
+    receipt_grace_days: int = 3
 
     # matching tolerances
     bank_date_window_days: int = 7
     amount_tolerance: float = 0.01
     fee_withheld_max: float = 30.0  # a receipt short by up to this much is "the bank kept a fee"
-    cash_limit: float = 500.0  # payments at or above this must go through a bank
+    cash_limit: float = 500.0  # payments above this must go through a bank
 
     # overview: time by hand vs automated (minutes) at this company's volume; replace with your own figures
     minutes_bank_line: float = 3.0  # find the ERP receipt or payment for one bank line and tick it

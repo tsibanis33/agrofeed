@@ -1,36 +1,40 @@
 {% extends "base.html" %}
-{% from "partials/macros.html" import finding_table, rules_tags %}
+{% from "partials/macros.html" import term, th, figure, finding_rows, rules_tags, copyable with context %}
 {% block title %}{{ t.NAME }}{% endblock %}
 {% block content %}
 <div class="page-head">
   <div>
-    <p class="eyebrow">{{ _('Customer') if t.role == 'customer' else _('Supplier') }} · {{ t.CODE }}</p>
     <h1>{{ t.NAME }}</h1>
-    <div class="sub">{{ t.CITY }} ({{ t.COUNTRY }}) · {{ t.TRDCATEGORY }} · {{ _('Tax number') }} {{ t.AFM }}{% if t.afm_ok is sameas false %} <span class="tag high">{{ _('fails the check digit') }}</span>{% elif t.afm_ok %} <span class="tag ok">{{ _('valid') }}</span>{% endif %}{% if t.IRSDATA %} · {{ t.IRSDATA }}{% endif %}</div>
+    <div class="sub">{{ _('Customer') if t.role == 'customer' else _('Supplier') }} {{ t.CODE }} · {{ t.CITY }} · {{ t.TRDCATEGORY }} · {{ _('Tax number') }} {{ copyable(t.AFM) }}{% if t.afm_ok is sameas false %} <span class="tag high">{{ _('fails the check digit') }}</span>{% endif %}</div>
   </div>
 </div>
 <div class="figures">
-  <div class="figure"><div class="v">{{ t.turnover_ytd|kmoney }}</div><div class="k">{{ _('turnover this year, before VAT') }}</div></div>
-  <div class="figure"><div class="v">{{ t.balance|kmoney }}</div><div class="k">{{ _('open balance') }}</div></div>
-  <div class="figure"><div class="v {% if t.overdue %}is-error{% endif %}">{{ t.overdue|kmoney }}</div><div class="k">{{ _('overdue') }}</div></div>
-  <div class="figure"><div class="v">{{ t.PAYMENTDAYS }}<span class="unit">{{ _('days') }}</span></div><div class="k">{{ _('terms') }} · {{ t.PAYMODE }}</div></div>
+  {{ figure(t.turnover_ytd|kmoney, _('Turnover this year'), 'turnover', tape([(_('Invoices'), t.turnover_ytd + t.credits_ytd), (_('Credit notes'), -t.credits_ytd)], t.turnover_ytd)) }}
+  {{ figure(t.balance|kmoney, _('Open balance'), 'partner_balance', tape([(_('Not due'), t.balance - t.overdue), (_('Overdue'), t.overdue)], t.balance)) }}
+  <div class="figure"><div class="v {% if t.overdue %}t-error{% endif %}">{{ t.overdue|kmoney }}</div><div class="k">{{ term(_('Overdue'), 'partner_overdue') }}</div></div>
+  <div class="figure"><div class="v">{{ t.PAYMENTDAYS }}<span class="unit">{{ _('days') }}</span></div><div class="k">{{ term(_('Terms') ~ ' · ' ~ t.PAYMODE, 'terms') }}</div></div>
   {% if t.role == 'customer' %}
-  <div class="figure"><div class="v {% if t.CRDLIMIT and t.balance > t.CRDLIMIT %}is-error{% endif %}">{{ t.CRDLIMIT|kmoney }}</div><div class="k">{{ _('credit limit') }}</div></div>
-  <div class="figure"><div class="v">{% if t.avg_late is not none %}{{ t.avg_late|int }}<span class="unit">{{ _('days') }}</span>{% else %}—{% endif %}</div><div class="k">{{ _('pays after the due date, on average') }}</div></div>
+  <div class="figure"><div class="v {% if t.CRDLIMIT and t.balance > t.CRDLIMIT %}t-error{% endif %}">{{ t.CRDLIMIT|kmoney }}</div><div class="k">{{ term(_('Credit limit'), 'col_limit', tape([(_('Credit limit'), t.CRDLIMIT), (_('Open balance'), -t.balance)], t.CRDLIMIT - t.balance) if t.CRDLIMIT else '') }}</div></div>
+  <div class="figure"><div class="v">{% if t.avg_late is not none %}{{ t.avg_late|int }}<span class="unit">{{ _('days') }}</span>{% else %}—{% endif %}</div><div class="k">{{ term(_('Average delay'), 'avg_late') }}</div></div>
   {% endif %}
 </div>
-{% if t.findings %}<div class="panel" style="margin-bottom:20px"><div class="panel-head"><h2>{{ _('Findings') }}</h2></div>{{ finding_table(t.findings) }}</div>{% endif %}
+{% if t.findings %}<div class="panel"><div class="panel-head"><h2>{{ term(_('Findings'), 'col_rules') }}</h2></div>{{ finding_rows(t.findings) }}</div>{% endif %}
 <div class="panel">
-  <div class="panel-head"><h2>{{ _('Documents') }}</h2><span class="hint">{{ t.docs|length }}</span></div>
-  <div class="table-wrap"><table>
-    <thead><tr><th>{{ _('Date') }}</th><th>{{ _('Document') }}</th><th>{{ _('Kind') }}</th><th class="num">{{ _('Total') }}</th><th>{{ _('Due') }}</th><th class="num">{{ _('Open') }}</th><th>MARK</th><th>{{ _('Findings') }}</th></tr></thead>
+  <div class="panel-head"><h2>{{ term(_('Documents'), 'partner_docs') }}</h2>
+    {% if t.role == 'supplier' %}<form class="filters" method="post" enctype="multipart/form-data" action="{{ prefix }}/partner/{{ t.TRDR }}/statement">
+      <input type="file" name="file" accept=".csv,.txt" aria-label="{{ _('Their statement') }}" data-tip="{{ tip('st_file') }}">
+      <button class="btn" type="submit" data-tip="{{ tip('st_page') }}">{{ _('Compare with their statement') }}</button>
+      <button class="link" type="submit" name="sample" value="1" formnovalidate data-tip="{{ tip('st_sample') }}">{{ _('Try a sample') }}</button>
+    </form>{% else %}<span class="muted">{{ t.docs|length }}</span>{% endif %}</div>
+  <div class="table-wrap" tabindex="0"><table class="grid" data-select="rows">
+    <thead><tr>{{ th(_('Date'), 'col_date') }}{{ th(_('Document'), 'col_doc') }}{{ th(_('Kind'), 'col_kind') }}{{ th(_('Total'), 'col_total', true) }}{{ th(_('Due'), 'col_due') }}{{ th(_('Open'), 'col_open', true) }}{{ th(_('Findings'), 'col_rules') }}</tr></thead>
     <tbody>
     {% for d in t.docs[:200] %}
-      <tr><td>{{ d.TRNDATE|dt }}</td><td><a href="{{ prefix }}/doc/{{ d.FINDOC }}">{{ d.FINCODE }}</a>{% if d.ISCANCEL %} <span class="tag">{{ _('cancelled') }}</span>{% endif %}{% if d.SUPINV %}<span class="sub">{{ d.SUPINV }}</span>{% endif %}</td>
-          <td>{{ kind_label(d.kind) }}{% if d.PAYMODE and d.kind in ('receipt', 'payment') %}<span class="sub">{{ d.PAYMODE }}</span>{% endif %}</td>
+      <tr><td>{{ d.TRNDATE|dt }}</td><td><a href="{{ prefix }}/doc/{{ d.FINDOC }}">{{ d.FINCODE }}</a>{% if d.ISCANCEL %} <span class="tag">{{ _('cancelled') }}</span>{% endif %}</td>
+          <td>{{ kind_label(d.kind) }}</td>
           <td class="num">{{ d.SUMAMNT|money }}</td><td>{{ d.DUEDATE|dt if d.DUEDATE else '' }}</td>
-          <td class="num">{% if d.open is not none %}{% if d.open > 0.005 %}{{ d.open|money }}{% else %}<span class="t-ok">{{ _('paid') }}</span>{% endif %}{% endif %}</td>
-          <td>{{ d.MYDATA_MARK or '' }}</td><td>{{ rules_tags(d.rules) }}</td></tr>
+          <td class="num">{% if d.open is not none %}{% if d.open > 0.005 and not d.ISCANCEL %}{{ d.open|money }}{% endif %}{% endif %}</td>
+          <td>{{ rules_tags(d.rules) }}</td></tr>
     {% endfor %}
     </tbody>
   </table></div>

@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% from "partials/macros.html" import info, term, th, figure with context %}
+{% block title %}{{ t.NAME }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>{{ _('Statement against the books') }}{{ info(tip('st_page')) }}</h1>
+    <div class="sub"><a href="{{ prefix }}/partner/{{ t.TRDR }}">{{ t.NAME }}</a>{% if res %} · {{ res.since|dt }} – {{ res.until|dt }}{% endif %}</div>
+  </div>
+</div>
+{% if error %}<div class="panel"><div class="empty t-error">{{ error }}</div></div>{% else %}
+{% set ns = namespace(rows=[]) %}{% for r in res.rows %}{% set ns.rows = ns.rows + [((r.theirs.number if r.theirs else r.ours.code) or _('payment'), r.diff)] %}{% endfor %}
+<div class="figures">
+  {{ figure(res.theirs|money, _('Movement on their statement'), 'st_theirs') }}
+  {{ figure(res.ours|money, _('Movement in our books'), 'st_ours') }}
+  {{ figure(res.diff|money, _('Difference'), 'st_diff', tape(ns.rows, res.diff) if ns.rows else '', cls='t-error' if res.diff|abs > 0.005 else '') }}
+  {{ figure(res.matched ~ ' / ' ~ res.lines, _('Lines that agree'), 'st_matched') }}
+</div>
+<div class="panel">
+  <div class="panel-head"><h2>{{ term(_('Differences'), 'st_rows') }}</h2><span class="muted">{{ res.rows|length }}</span></div>
+  {% if res.rows %}
+  <div class="table-wrap" tabindex="0"><table>
+    <thead><tr>{{ th(_('What'), 'st_what') }}{{ th(_('Date'), 'st_date') }}{{ th(_('Their number'), 'col_supinv') }}{{ th(_('Their amount'), 'st_their_amount', true) }}{{ th(_('Our document'), 'col_doc') }}{{ th(_('Our amount'), 'st_our_amount', true) }}{{ th(_('Difference'), 'st_row_diff', true) }}</tr></thead>
+    <tbody>{% for r in res.rows %}
+      <tr><td>{{ {'theirs': _('Not in our books'), 'ours': _('Not on their statement'), 'amount': _('Another amount')}[r.what] }}</td>
+        <td>{{ (r.theirs.date if r.theirs else r.ours.date)|dt }}</td>
+        <td>{{ r.theirs.number if r.theirs else '' }}</td><td class="num">{{ r.theirs.amount|money if r.theirs else '' }}</td>
+        <td>{% if r.ours %}<a href="{{ prefix }}/doc/{{ r.ours.findoc }}">{{ r.ours.code }}</a>{% endif %}</td><td class="num">{{ r.ours.amount|money if r.ours else '' }}</td>
+        <td class="num t-error">{{ r.diff|money }}</td></tr>
+    {% endfor %}</tbody>
+    <tfoot><tr><td colspan="6">{{ _('Difference') }}</td><td class="num">{{ res.diff|money }}</td></tr></tfoot>
+  </table></div>
+  {% else %}<div class="empty">{{ _('The statement and the books agree.') }}</div>{% endif %}
+</div>
+{% endif %}
+{% endblock %}

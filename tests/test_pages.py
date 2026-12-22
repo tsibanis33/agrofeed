@@ -5,7 +5,8 @@ import pytest
 
 from tally import db
 
-PAGES = ["/", "/overview", "/sales", "/sales?status=issues", "/purchases", "/purchases?status=nomark", "/bank",
+PAGES = ["/", "/overview", "/sales", "/sales?status=issues", "/purchases", "/purchases?status=nomark", "/bank", "/triple",
+         "/triple?status=all", "/triple?at=bank-missing&kind=sales", "/triple?at=nonsense&status=nonsense",
          "/bank?status=open", "/receivables", "/receivables?tab=suppliers", "/vat", "/findings", "/findings?area=bank",
          "/search?q=ΣΠΑΝ", "/assistant", "/assistant?tool=daily_brief", "/assistant?tool=vat_return&arg=2026-11",
          "/how-it-works", "/assumptions", "/made-to-fit", "/api/docs"]
@@ -30,7 +31,7 @@ def test_document_partner_and_finding_links_open(client):
     assert client.get(f"/doc/{f['findoc']}?lang=en").status_code == 200
     assert client.get(f"/partner/{f['trdr']}?lang=en").status_code == 200
     page = client.get("/findings?lang=en").text
-    links = set(re.findall(r'href="(/(?:doc|partner)/\d+)', page))
+    links = set(re.findall(r'href="(/c/1/(?:doc|partner)/\d+)', page))
     assert links
     for href in list(links)[:15]:
         assert client.get(href).status_code == 200, href

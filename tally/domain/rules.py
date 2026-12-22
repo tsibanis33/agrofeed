@@ -21,7 +21,8 @@ class Rule:
 RULES: dict[str, Rule] = {r.code: r for r in [
     # --- sales against myDATA ---
     Rule("S01", "sales", "high", "Τιμολόγιο πώλησης χωρίς MARK", "Sales invoice without a MARK",
-         "Διορθώστε την αιτία (π.χ. ΑΦΜ πελάτη) και ξαναστείλτε στο myDATA.", "Fix the cause (e.g. the customer's tax number) and resend to myDATA.",
+         "Διορθώστε την αιτία (π.χ. ΑΦΜ πελάτη) και εκδώστε το ξανά μέσω του παρόχου ηλεκτρονικής τιμολόγησης.",
+         "Fix the cause (e.g. the customer's tax number) and issue it again through the e-invoicing provider.",
          "Κάθε παραστατικό εσόδων διαβιβάζεται στο myDATA (ν. 4308/2014, Α.1138/2020).",
          "Every income document is transmitted to myDATA (Law 4308/2014, decision A.1138/2020)."),
     Rule("S02", "sales", "high", "Ποσά διαφέρουν από το myDATA", "Amounts differ from myDATA",
@@ -46,6 +47,26 @@ RULES: dict[str, Rule] = {r.code: r for r in [
          "The invoice is issued by the 15th of the following month (Law 4308/2014, art. 11)."),
     Rule("S09", "sales", "medium", "Πιστωτικό χωρίς συσχέτιση", "Credit note not linked to an invoice",
          "Συνδέστε το πιστωτικό με το τιμολόγιο που διορθώνει.", "Link the credit note to the invoice it corrects."),
+    Rule("S10", "sales", "high", "Ενεργό στα βιβλία, ακυρωμένο στο myDATA", "Live in the books, cancelled in myDATA",
+         "Αν η πώληση ισχύει, εκδώστε και διαβιβάστε νέο παραστατικό· αλλιώς ακυρώστε το και στο ERP.",
+         "If the sale stands, issue and transmit a new document; otherwise cancel it in the ERP too."),
+    Rule("S11", "sales", "high", "Τιμολόγιο εκτός παρόχου ηλεκτρονικής τιμολόγησης", "Invoice issued outside the e-invoicing provider",
+         "Εκδώστε το ξανά μέσω του παρόχου (ή του timologio) και ακυρώστε τη διαβίβαση από το ERP.",
+         "Issue it again through the provider (or timologio) and cancel what the ERP sent.",
+         "Υποχρεωτική ηλεκτρονική τιμολόγηση B2B· η έκδοση με άλλο τρόπο θεωρείται μη έκδοση, πρόστιμο 50 % του ΦΠΑ (Ε.2004/2026, ν. 5104/2024).",
+         "Mandatory B2B e-invoicing; issuing any other way counts as not issuing, fine 50 % of the VAT (E.2004/2026, Law 5104/2024)."),
+    # --- delivery notes: loaded, received, invoiced ---
+    Rule("D01", "delivery", "high", "Ο πελάτης παρέλαβε άλλη ποσότητα", "The customer received another quantity",
+         "Αν έχει τιμολογηθεί, εκδώστε πιστωτικό για τη διαφορά· αλλιώς τιμολογήστε την ποσότητα που παραλήφθηκε.",
+         "If it is invoiced, issue a credit note for the difference; otherwise invoice the quantity received.",
+         "Η παραλαβή και οι ποσοτικές διαφορές καταγράφονται ψηφιακά, υποχρεωτικά από 1.1.2027 (Α.1123/2024, όπως ισχύει).",
+         "Receipt and quantity differences are recorded digitally, mandatory from 1.1.2027 (decision A.1123/2024, as amended)."),
+    Rule("D02", "delivery", "high", "Τιμολογήθηκε άλλη ποσότητα από των δελτίων", "Invoiced quantity differs from the delivery notes",
+         "Συγκρίνετε με τα δελτία· διορθώστε με πιστωτικό ή συμπληρωματικό τιμολόγιο.",
+         "Compare with the notes; correct with a credit note or an additional invoice."),
+    Rule("D03", "delivery", "low", "Δελτίο χωρίς επιβεβαίωση παραλαβής", "Delivery note with no receipt confirmed",
+         "Ζητήστε από τον πελάτη να επιβεβαιώσει την παραλαβή.", "Ask the customer to confirm the receipt.",
+         "Υποχρεωτικό από 1.1.2027.", "Mandatory from 1.1.2027."),
     # --- purchases against myDATA ---
     Rule("P01", "purchases", "high", "Τιμολόγιο αγοράς στο myDATA, όχι στα βιβλία", "Purchase invoice in myDATA, not in the books",
          "Ζητήστε το τιμολόγιο και καταχωρήστε το· αλλιώς χάνεται ο ΦΠΑ εισροών και η ΑΑΔΕ βλέπει απόκλιση.",
@@ -84,15 +105,19 @@ RULES: dict[str, Rule] = {r.code: r for r in [
     Rule("B07", "bank", "high", "Πληρωμή από την τράπεζα χωρίς καταχώρηση", "Paid from the bank, not in the books",
          "Καταχωρήστε την πληρωμή (π.χ. προκαταβολή) στον προμηθευτή.", "Book the payment (e.g. an advance) to the supplier."),
     # --- compliance ---
-    Rule("C01", "compliance", "high", "Μετρητά από 500 € και πάνω", "Cash of €500 or more",
-         "Από 500 € η εξόφληση γίνεται μόνο μέσω τράπεζας· αλλιώς το έξοδο δεν εκπίπτει και επιβάλλεται πρόστιμο.",
-         "From €500 settlement must go through a bank; otherwise the expense is not deductible and a fine applies.",
-         "ν. 4172/2013, άρθρο 23 (ιβ).", "Law 4172/2013, art. 23 (ib)."),
+    Rule("C01", "compliance", "high", "Πληρωμή άνω των 500 € με μετρητά", "Payment above €500 in cash",
+         "Αγορά άνω των 500 € που δεν εξοφλήθηκε με τραπεζικό μέσο δεν εκπίπτει: αναμορφώστε τη δαπάνη ή εξοφλήστε μέσω τράπεζας.",
+         "A purchase above €500 not settled through a bank is not deductible: add the expense back, or settle it through a bank.",
+         "ν. 4172/2013, άρθρο 23 (β).", "Law 4172/2013, art. 23 (b)."),
     Rule("C02", "compliance", "high", "Μη έγκυρος ΑΦΜ", "Invalid Greek tax number",
          "Ο ΑΦΜ αποτυγχάνει στο ψηφίο ελέγχου· διορθώστε από το ΓΕΜΗ ή τη βεβαίωση του πελάτη.",
          "The tax number fails its check digit; correct it from the registry or the customer's certificate."),
     Rule("C03", "compliance", "high", "Ενδοκοινοτικός πελάτης χωρίς έγκυρο ΑΦΜ ΕΕ", "Intra-EU customer without a valid EU VAT number",
          "Χωρίς έγκυρο ΑΦΜ στο VIES η πώληση δεν απαλλάσσεται από ΦΠΑ.", "Without a valid VIES number the sale is not VAT-exempt."),
+    Rule("C04", "compliance", "medium", "Είσπραξη άνω των 500 € με μετρητά", "Receipt above €500 in cash",
+         "Η δική μας δαπάνη δεν επηρεάζεται· ο πελάτης χάνει την έκπτωση της δικής του. Ζητήστε του να πληρώνει μέσω τράπεζας.",
+         "No expense of ours is affected; the customer loses the deduction of theirs. Ask them to pay through a bank.",
+         "Για τον πελάτη: ν. 4172/2013, άρθρο 23 (β).", "For the customer: Law 4172/2013, art. 23 (b)."),
     # --- VAT ---
     Rule("V01", "vat", "high", "ΦΠΑ μήνα: βιβλία και myDATA διαφέρουν", "Monthly VAT: books and myDATA differ",
          "Εξηγήστε τη διαφορά πριν υποβάλετε την περιοδική δήλωση.", "Explain the difference before filing the periodic return."),
@@ -101,7 +126,16 @@ RULES: dict[str, Rule] = {r.code: r for r in [
 AREAS = {
     "sales": ("Πωλήσεις · myDATA", "Sales · myDATA"),
     "purchases": ("Αγορές · myDATA", "Purchases · myDATA"),
+    "delivery": ("Διακίνηση", "Deliveries"),
     "bank": ("Τράπεζα", "Bank"),
     "compliance": ("Κανονιστικοί έλεγχοι", "Compliance"),
     "vat": ("ΦΠΑ", "VAT"),
 }
+
+# who has to move for a finding to close: the company's own accounts office unless named here
+OWNER = {"P02": "supplier", "P03": "supplier", "D03": "customer", "C03": "customer"}
+OWNERS = {"us": ("Λογιστήριο", "Accounts office"), "supplier": ("Προμηθευτής", "Supplier"), "customer": ("Πελάτης", "Customer")}
+
+
+def owner(rule: str) -> str:
+    return OWNER.get(rule, "us")

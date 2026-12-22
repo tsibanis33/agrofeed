@@ -1,12 +1,17 @@
 {% extends "base.html" %}
+{% from "partials/macros.html" import term with context %}
 {% block title %}{{ _('Search') }}{% endblock %}
 {% block content %}
 <div class="page-head"><div><h1>{{ _('Search') }}</h1></div>
-<form class="filters" method="get"><input type="text" name="q" value="{{ q }}" placeholder="{{ _('Name, number, tax number, MARK') }}"><button class="btn" type="submit">{{ _('Search') }}</button></form></div>
-<div class="two-col" style="align-items:start">
-<div class="panel"><div class="panel-head"><h2>{{ _('Customers and suppliers') }}</h2></div>
-{% if traders %}<div class="table-wrap"><table><tbody>{% for t in traders %}<tr><td><a href="{{ prefix }}/partner/{{ t.TRDR }}">{{ t.NAME }}</a><span class="sub">{{ t.CODE }} · {{ t.AFM }} · {{ t.CITY }}</span></td><td>{{ _('Customer') if t.SODTYPE == 13 else _('Supplier') }}</td></tr>{% endfor %}</tbody></table></div>{% else %}<div class="empty">{{ _('Nothing found here.') }}</div>{% endif %}</div>
-<div class="panel"><div class="panel-head"><h2>{{ _('Documents') }}</h2></div>
-{% if docs %}<div class="table-wrap"><table><tbody>{% for d in docs %}<tr><td><a href="{{ prefix }}/doc/{{ d.FINDOC }}">{{ d.FINCODE }}</a><span class="sub">{{ d.trader }}</span></td><td>{{ d.TRNDATE|dt }}</td><td class="num">{{ d.SUMAMNT|money }}</td></tr>{% endfor %}</tbody></table></div>{% else %}<div class="empty">{{ _('Nothing found here.') }}</div>{% endif %}</div>
+<form class="filters" method="get"><input type="text" name="q" value="{{ q }}" aria-label="{{ _('Name, number, tax number, MARK') }}" placeholder="{{ _('Name, number, tax number, MARK') }}"><button class="btn" type="submit">{{ _('Search') }}</button></form></div>
+<div class="two-col">
+<div class="panel"><div class="panel-head"><h2>{{ term(_('Customers and suppliers'), 'found_partners') }}</h2></div>
+{% if traders %}<div class="table-wrap" tabindex="0"><table><tbody>{% for t in traders %}<tr><td><a href="{{ prefix }}/partner/{{ t.TRDR }}">{{ t.NAME }}</a></td><td>{{ t.AFM }}</td><td>{{ _('Customer') if t.SODTYPE == 13 else _('Supplier') }}</td></tr>{% endfor %}</tbody></table></div>{% else %}<div class="empty">{{ _('Nothing found here.') }}</div>{% endif %}</div>
+<div class="panel"><div class="panel-head"><h2>{{ term(_('Documents'), 'found_docs') }}</h2></div>
+{% if docs %}<div class="table-wrap" tabindex="0"><table><tbody>{% for d in docs %}<tr><td><a href="{{ prefix }}/doc/{{ d.FINDOC }}">{{ d.FINCODE }}</a></td><td class="cut">{{ d.trader }}</td><td>{{ d.TRNDATE|dt }}</td><td class="num">{{ d.SUMAMNT|money }}</td></tr>{% endfor %}</tbody></table></div>{% else %}<div class="empty">{{ _('Nothing found here.') }}</div>{% endif %}</div>
+{% if only %}<div class="panel"><div class="panel-head"><h2>{{ term(_('Only in myDATA'), 'found_mydata') }}</h2></div>
+<div class="table-wrap" tabindex="0"><table><tbody>{% for m in only %}<tr><td><a href="{{ prefix }}/finding/{{ m.key }}">{{ m.series }}-{{ m.aa }}</a></td><td class="cut">{{ m.issuer_name if m.direction == 'expense' else m.counter_name }}</td><td>{{ m.issue_date|dt }}</td><td class="num">{{ m.total|money }}</td></tr>{% endfor %}</tbody></table></div></div>{% endif %}
+{% if lines %}<div class="panel"><div class="panel-head"><h2>{{ term(_('Bank lines'), 'found_bank') }}</h2></div>
+<div class="table-wrap" tabindex="0"><table><tbody>{% for b in lines %}<tr><td>{{ b.booked_on|dt }}</td><td class="cut"><a href="{{ prefix }}/bank?q={{ q|urlencode }}&amp;account={{ b.account_id }}#t{{ b.id }}">{{ b.description }}</a></td><td class="num">{{ b.amount|money }}</td></tr>{% endfor %}</tbody></table></div></div>{% endif %}
 </div>
 {% endblock %}

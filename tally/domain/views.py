@@ -2,12 +2,13 @@
 plain dicts out. Nothing here writes."""
 from __future__ import annotations
 
+import re
 from collections import defaultdict
 from datetime import date, timedelta
 
 from .. import db
 from ..config import settings
-from .recon import d_, vat_months
+from .recon import d_, eur, vat_months, vat_words
 from .rules import AREAS, RULES
 
 KIND = {1351: "sale", 1151: "delivery", 1251: "purchase", 1381: "receipt", 1281: "payment", 1412: "ledger"}
@@ -21,29 +22,70 @@ def as_of() -> date:
     return settings.as_of
 
 
+def _like(q: str) -> str:
+    """The search box as a LIKE pattern: capitals without accents, and % and _ taken literally."""
+    return "%" + re.sub(r"([\\%_])", r"\\\1", db.fold(q.strip())) + "%"
+
+
+def _any_like(*cols: str) -> str:
+    return "(" + " OR ".join(f"fold({c}) LIKE :q ESCAPE '\\'" for c in cols) + ")"
+
+
+def parse_amount(q: str) -> float | None:
+    """An amount as people type it, Greek or English: 1.840,00, 1,840.00, 1840. None when it is not a number."""
+    s = re.sub(r"[\s€]", "", q)
+    if not re.fullmatch(r"-?\d[\d.,]*", s):
+        return None
+    m = re.fullmatch(r"(-?[\d.,]*?)(?:[.,](\d{1,2}))?", s)
+    return float(re.sub(r"[.,]", "", m.group(1)) + "." + (m.group(2) or "0"))
+
+
 # ---- findings ----------------------------------------------------------------------------------------------------------
 def findings(area: str | None = None, rule: str | None = None, trdr: int | None = None, findoc: int | None = None,
-             bank_txn_id: int | None = None, limit: int | None = None, month: str | None = None) -> list[dict]:
+             bank_txn_id: int | None = None, limit: int | None = None, month: str | None = None, key: str | None = None,
+             rules: tuple[str, ...] = (), status: str | None = None) -> list[dict]:
     where, p = ["1=1"], {}
+    if key:
+        where.append("f.key = :key")
+        p["key"] = key
+    if rules:
+        where.append("f.rule IN (" + ", ".join(f"'{r}'" for r in rules if r in RULES) + ")")
     if month:
         where.append("strftime('%Y-%m', f.ref_date) = :month")
         p["month"] = month
+    if status:
+        where.append("coalesce(s.status, 'open') = :status")
+        p["status"] = status
     for k, v in (("area", area), ("rule", rule), ("trdr", trdr), ("findoc", findoc), ("bank_txn_id", bank_txn_id)):
         if v:
-            where.append(f"f.{k} = :{k}")
+            where.append(f"{'coalesce(s.partner, f.trdr)' if k == 'trdr' else 'f.' + k} = :{k}")
             p[k] = v
-    sql = f"""SELECT f.*, t.NAME AS trader, t.CODE AS trader_code, d.FINCODE AS fincode
-              FROM finding f LEFT JOIN TRDR t ON t.TRDR = f.trdr LEFT JOIN FINDOC d ON d.FINDOC = f.findoc
+    if not (key or findoc or bank_txn_id):  # in a list, one line for one cause
+        where.append("f.cause IS NULL")
+    sql = f"""SELECT f.*, t.NAME AS trader, t.CODE AS trader_code, d.FINCODE AS fincode,
+                     coalesce(s.status, 'open') AS status, s.assignee, s.note, s.updated, s.partner, coalesce(s.received, 0) AS received, s.exported,
+                     coalesce(s.again, 0) AS again
+              FROM finding f LEFT JOIN finding_state s ON s.key = coalesce(f.cause, f.key)
+              LEFT JOIN TRDR t ON t.TRDR = coalesce(s.partner, f.trdr) LEFT JOIN FINDOC d ON d.FINDOC = f.findoc
               WHERE {' AND '.join(where)}
               ORDER BY CASE f.severity WHEN 'high' THEN 0 WHEN 'medium' THEN 1 ELSE 2 END, f.ref_date DESC, f.id"""
     if limit:
         sql += f" LIMIT {int(limit)}"
-    return db.q(sql, **p)
+    rows = db.q(sql, **p)
+    for r in rows:
+        r["suggested"], r["trdr"] = r["trdr"], r["partner"] or r["trdr"]
+    return rows
+
+
+def shows_in(key: str) -> list[dict]:
+    """The documents a mistake made once shows on."""
+    return db.q("""SELECT d.FINDOC, d.FINCODE, d.SUPINV, d.TRNDATE, d.SUMAMNT FROM finding f JOIN FINDOC d ON d.FINDOC = f.findoc
+                   WHERE f.cause = :k ORDER BY d.TRNDATE DESC, d.FINDOC DESC""", k=key)
 
 
 def finding_summary() -> list[dict]:
     rows = db.q("""SELECT area, rule, severity, count(*) AS n, round(sum(coalesce(abs(amount), 0)), 2) AS amount,
-                          round(sum(vat_at_risk), 2) AS vat FROM finding GROUP BY area, rule, severity""")
+                          round(sum(vat_at_risk), 2) AS vat FROM finding WHERE cause IS NULL GROUP BY area, rule, severity""")
     for r in rows:
         r["el"], r["en"] = RULES[r["rule"]].el, RULES[r["rule"]].en
     order = list(RULES)
@@ -62,6 +104,11 @@ def by_area() -> dict[str, dict]:
 
 
 # ---- headline figures ----------------------------------------------------------------------------------------------------
+def company() -> dict:
+    return db.one("SELECT * FROM COMPANY") or dict(NAME=settings.company_name, NAME_EN=settings.company_name_en, AFM=settings.company_afm,
+                                                    CITY=settings.company_city)
+
+
 def kpis() -> dict:
     ao = as_of()
     k = {}
@@ -79,19 +126,25 @@ def kpis() -> dict:
     k["bank_lines"] = db.scalar("SELECT count(*) FROM bank_txn")
     k["bank_matched"] = db.scalar("SELECT count(DISTINCT bank_txn_id) FROM bank_match")
     k["bank_open"] = k["bank_lines"] - k["bank_matched"]
-    k["findings"] = db.scalar("SELECT count(*) FROM finding")
-    k["findings_high"] = db.scalar("SELECT count(*) FROM finding WHERE severity='high'")
+    k["findings"] = db.scalar("SELECT count(*) FROM finding WHERE cause IS NULL")
+    k["findings_high"] = db.scalar("SELECT count(*) FROM finding WHERE severity='high' AND cause IS NULL")
     k["vat_at_risk"] = db.scalar("SELECT round(sum(vat_at_risk), 2) FROM finding WHERE area IN ('sales','purchases')") or 0
+    for a in ("sales", "purchases"):
+        k[f"vat_at_risk_{a}"] = db.scalar("SELECT round(sum(vat_at_risk), 2) FROM finding WHERE area = :a", a=a) or 0
     k["bank_unexplained"] = db.scalar("SELECT round(sum(abs(amount)), 2) FROM finding WHERE area='bank'") or 0
     rec = receivables()
     k["receivables"] = round(sum(r["balance"] for r in rec), 2)
     k["overdue"] = round(sum(r["overdue"] for r in rec), 2)
     k["overdue_90"] = round(sum(r["b90"] for r in rec), 2)
+    for b in ("current", "b30", "b60"):  # the parts of the total, shown next to it
+        k[f"receivables_{b}"] = round(sum(r[b] for r in rec), 2)
     k["over_limit"] = sum(1 for r in rec if r["limit"] and r["balance"] > r["limit"])
     pay = payables()
     k["payables"] = round(sum(r["balance"] for r in pay), 2)
+    k["payables_overdue"] = round(sum(r["overdue"] for r in pay), 2)
     k["due_14"] = round(sum(r["due_14"] for r in pay), 2)
-    k["cheques_portfolio"] = db.scalar("""SELECT round(sum(SUMAMNT), 2) FROM FINDOC WHERE CHEQUENO IS NOT NULL AND CHEQUEDUE > :d""",
+    k["cheques_portfolio"] = db.scalar("""SELECT round(sum(SUMAMNT), 2) FROM FINDOC
+                                          WHERE CHEQUENO IS NOT NULL AND ISCANCEL = 0 AND CHEQUEDUE > :d""",
                                        d=ao.isoformat()) or 0
     k["cash"] = round(sum(a["balance"] for a in bank_accounts()), 2)
     k["last_run"] = db.one("SELECT * FROM run_log ORDER BY id DESC LIMIT 1")
@@ -105,8 +158,12 @@ def documents(kind: str, q: str | None = None, status: str | None = None, month:
     where = [f"f.SOSOURCE IN ({','.join(map(str, src))})"]
     p: dict = {}
     if q:
-        where.append("(f.FINCODE LIKE :q OR t.NAME LIKE :q OR f.SUPINV LIKE :q OR f.MYDATA_MARK LIKE :q OR t.AFM LIKE :q)")
-        p["q"] = f"%{q}%"
+        cond = _any_like("f.FINCODE", "t.NAME", "f.SUPINV", "f.MYDATA_MARK", "t.AFM")
+        p["q"] = _like(q)
+        if (number := re.fullmatch(r"\s*([^\W\d]+)[\s\-./]+(\d+)\s*", q)):  # "ΤΔΑ 1387" for ΤΔΑ-1387
+            cond = f"({cond} OR fold(f.SUPINV) = :number)"
+            p["number"] = db.fold(f"{number[1]}-{number[2]}")
+        where.append(cond)
     if month:
         where.append("strftime('%Y-%m', f.TRNDATE) = :m")
         p["m"] = month
@@ -187,7 +244,7 @@ def receivables() -> list[dict]:
             a["b30" if late <= 30 else "b60" if late <= 60 else "b90"] += r["open"]
             a["oldest_due"] = min(a["oldest_due"] or d_(r["DUEDATE"]), d_(r["DUEDATE"]))
     cheques = {r["TRDR"]: r["s"] for r in db.q("""SELECT TRDR, round(sum(SUMAMNT), 2) AS s FROM FINDOC
-                                                   WHERE CHEQUENO IS NOT NULL AND CHEQUEDUE > :d GROUP BY TRDR""", d=ao.isoformat())}
+                                                   WHERE CHEQUENO IS NOT NULL AND ISCANCEL = 0 AND CHEQUEDUE > :d GROUP BY TRDR""", d=ao.isoformat())}
     out = []
     for a in agg.values():
         for k in ("balance", "current", "overdue", "b30", "b60", "b90"):
@@ -209,7 +266,7 @@ def payables() -> list[dict]:
             continue
         t = sup[r["TRDR"]]
         a = agg.setdefault(r["TRDR"], dict(trdr=r["TRDR"], code=t["CODE"], name=t["NAME"], category=t["TRDCATEGORY"], country=t["COUNTRY"],
-                                           balance=0.0, overdue=0.0, due_7=0.0, due_14=0.0, due_30=0.0, later=0.0, invoices=0, next_due=None))
+                                           balance=0.0, overdue=0.0, due_7=0.0, due_8_14=0.0, due_14=0.0, due_30=0.0, later=0.0, invoices=0, next_due=None))
         days = (d_(r["DUEDATE"]) - ao).days
         a["balance"] += r["open"]
         a["invoices"] += 1
@@ -217,7 +274,9 @@ def payables() -> list[dict]:
             a["overdue"] += r["open"]
         if 0 <= days <= 7:
             a["due_7"] += r["open"]
-        if days <= 14:
+        if 7 < days <= 14:
+            a["due_8_14"] += r["open"]
+        if days <= 14:  # everything to pay by then, what is already late included
             a["due_14"] += r["open"]
         if 14 < days <= 30:
             a["due_30"] += r["open"]
@@ -226,7 +285,7 @@ def payables() -> list[dict]:
         if days >= 0:
             a["next_due"] = min(a["next_due"] or d_(r["DUEDATE"]), d_(r["DUEDATE"]))
     for a in agg.values():
-        for k in ("balance", "overdue", "due_7", "due_14", "due_30", "later"):
+        for k in ("balance", "overdue", "due_7", "due_8_14", "due_14", "due_30", "later"):
             a[k] = round(a[k], 2)
     return sorted(agg.values(), key=lambda a: -a["due_14"])
 
@@ -244,6 +303,7 @@ def partner(trdr: int) -> dict | None:
         d["kind"] = KIND[d["SOSOURCE"]]
     ytd = f"{as_of().year}-01-01"
     inv = [d for d in t["docs"] if d["SOSOURCE"] in (1351, 1251) and not d["ISCANCEL"]]
+    t["credits_ytd"] = round(sum(d["NETAMNT"] for d in inv if d["FPRMS"] in ("ΠΤΕ", "ΠΙΣ") and str(d["TRNDATE"]) >= ytd), 2)
     t["turnover_ytd"] = round(sum((-1 if d["FPRMS"] in ("ΠΤΕ", "ΠΙΣ") else 1) * d["NETAMNT"] for d in inv if str(d["TRNDATE"]) >= ytd), 2)
     t["balance"] = round(sum(d["open"] or 0 for d in inv if d["FPRMS"] not in ("ΠΤΕ", "ΠΙΣ")), 2)
     t["overdue"] = round(sum(d["open"] or 0 for d in inv if d["FPRMS"] not in ("ΠΤΕ", "ΠΙΣ") and d["DUEDATE"] and d_(d["DUEDATE"]) < as_of()), 2)
@@ -262,18 +322,54 @@ def partner(trdr: int) -> dict | None:
 
 def find_traders(q: str, limit: int = 12) -> list[dict]:
     from rapidfuzz import fuzz, process
+    q = db.fold(q).strip()
+    if not q:
+        return []
     rows = db.q("SELECT TRDR, CODE, NAME, AFM, SODTYPE, CITY FROM TRDR")
-    exact = [r for r in rows if q.strip() and (q.strip() == r["AFM"] or q.strip().upper() == r["CODE"])]
+    exact = [r for r in rows if q in (db.fold(r["AFM"]), r["CODE"])]
     if exact:
         return exact
-    scored = process.extract(q, {r["TRDR"]: r["NAME"] for r in rows}, scorer=fuzz.WRatio, limit=limit)
+    scored = process.extract(q, {r["TRDR"]: db.fold(r["NAME"]) for r in rows}, scorer=fuzz.WRatio, limit=limit)
     by = {r["TRDR"]: r for r in rows}
     return [dict(by[k], score=round(s)) for _n, s, k in scored if s >= 60]
+
+
+def _squash(s: str) -> str:
+    return re.sub(r"[^0-9A-ZΑ-Ω]", "", db.fold(s))
+
+
+def find_elsewhere(q: str, limit: int = 6) -> tuple[list[dict], list[dict], list[dict]]:
+    """What the sales and purchases lists do not hold: receipts and payments by number or cheque, documents only myDATA has
+    (each with the finding about it), and bank lines by their text."""
+    n = _squash(q)
+    if len(n) < 3:
+        return [], [], []
+    money = db.q(f"""SELECT f.FINDOC, f.FINCODE, f.TRNDATE, f.SUMAMNT, f.CHEQUENO, t.NAME AS trader FROM FINDOC f LEFT JOIN TRDR t ON t.TRDR = f.TRDR
+                     WHERE f.SOSOURCE IN (1381, 1281, 1412) AND ({_any_like('f.FINCODE', 'f.CHEQUENO')})
+                     ORDER BY f.TRNDATE DESC, f.FINDOC DESC LIMIT {int(limit)}""", q=_like(q))
+    only = [r for r in db.q("""SELECT m.series, m.aa, m.mark, m.issue_date, m.total, m.issuer_name, m.counter_name, m.direction, min(f.key) AS key
+                               FROM mydata_doc m JOIN finding f ON f.mydata_id = m.id AND f.findoc IS NULL AND f.cause IS NULL
+                               GROUP BY m.id ORDER BY m.issue_date DESC""")
+            if n in _squash(f"{r['series']}{r['aa']}") or n in r["mark"]]
+    lines = db.q(f"""SELECT id, booked_on, description, amount, account_id, reference FROM bank_txn
+                     WHERE {_any_like('description', 'reference')} ORDER BY booked_on DESC LIMIT {int(limit)}""", q=_like(q))
+    return money, only[:limit], lines
+
+
+def find_amount(amount: float, limit: int = 6) -> tuple[list[dict], list[dict]]:
+    """Documents and bank lines of exactly this amount, whatever the sign: what an accountant holding a figure asks."""
+    docs = db.q(f"""SELECT f.FINDOC, f.FINCODE, f.TRNDATE, f.SUMAMNT, t.NAME AS trader FROM FINDOC f LEFT JOIN TRDR t ON t.TRDR = f.TRDR
+                    WHERE abs(abs(f.SUMAMNT) - :a) < 0.005 ORDER BY f.TRNDATE DESC LIMIT {int(limit)}""", a=abs(amount))
+    lines = db.q(f"""SELECT id, booked_on, description, amount, account_id FROM bank_txn
+                     WHERE abs(abs(amount) - :a) < 0.005 ORDER BY booked_on DESC LIMIT {int(limit)}""", a=abs(amount))
+    return docs, lines
 
 
 # ---- bank -----------------------------------------------------------------------------------------------------------------
 def bank_accounts() -> list[dict]:
     rows = db.q("""SELECT a.*, round(a.opening_balance + coalesce(sum(t.amount), 0), 2) AS balance, count(t.id) AS lines,
+                          round(coalesce(sum(CASE WHEN t.amount > 0 THEN t.amount END), 0), 2) AS money_in,
+                          round(coalesce(sum(CASE WHEN t.amount < 0 THEN -t.amount END), 0), 2) AS money_out,
                           max(t.booked_on) AS last_line,
                           sum(CASE WHEN t.id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM bank_match b WHERE b.bank_txn_id = t.id)
                                    AND NOT EXISTS (SELECT 1 FROM finding f WHERE f.bank_txn_id = t.id) THEN 1 ELSE 0 END) AS unexplained
@@ -293,10 +389,15 @@ def bank_lines(account: int | None = None, status: str | None = None, q: str | N
         where.append("strftime('%Y-%m', t.booked_on) = :m")
         p["m"] = month
     if q:
-        where.append("(t.description LIKE :q OR t.reference LIKE :q OR t.counterparty LIKE :q OR CAST(t.amount AS TEXT) LIKE :q)")
-        p["q"] = f"%{q}%"
+        cond = _any_like("t.description", "t.reference", "t.counterparty")
+        p["q"] = _like(q)
+        if (amount := parse_amount(q)) is not None:
+            cond = f"({cond} OR abs(abs(t.amount) - :amount) < 0.005)"
+            p["amount"] = abs(amount)
+        where.append(cond)
     if status == "issues":
-        where.append("EXISTS (SELECT 1 FROM finding f WHERE f.bank_txn_id = t.id) OR (b.findoc IS NOT NULL AND EXISTS (SELECT 1 FROM finding f2 WHERE f2.findoc = b.findoc AND f2.area = 'bank'))")
+        where.append("(EXISTS (SELECT 1 FROM finding f WHERE f.bank_txn_id = t.id) OR "
+                     "(b.findoc IS NOT NULL AND EXISTS (SELECT 1 FROM finding f2 WHERE f2.findoc = b.findoc AND f2.area = 'bank')))")
     elif status == "matched":
         where.append("b.bank_txn_id IS NOT NULL")
     rows = db.q(f"""SELECT t.*, a.name AS account, b.how, b.diff, b.findoc, d.FINCODE AS fincode, d.TRDR AS trdr, tr.NAME AS trader,
@@ -338,6 +439,7 @@ def _next_working(d: date) -> date:
 
 def obligations() -> list[dict]:
     """The calendar of the next weeks, with what the data say about each one."""
+    from .work import unexplained
     ao = as_of()
     prev = (ao.replace(day=1) - timedelta(days=1))
     pm = f"{prev:%m/%Y}"
@@ -356,18 +458,22 @@ def obligations() -> list[dict]:
                     note_el=f"{eu_sales} ενδοκοινοτικές παραδόσεις· έλεγχος ΑΦΜ ΕΕ πελατών", note_en=f"{eu_sales} intra-EU supplies; customers' EU VAT numbers checked",
                     link="/findings?rule=C03"))
     diff = vrow["diff"] if vrow else 0
+    left = unexplained(f"{prev:%Y-%m}") if vrow else (0.0, 0.0)
     out.append(dict(due=_last_working(ao.year, ao.month), el=f"Περιοδική δήλωση ΦΠΑ (Φ2) {pm}", en=f"Periodic VAT return {pm}",
-                    state="issue" if abs(diff) > 1 or (vrow and abs(vrow["rc_diff"]) > 1) else "ok",
-                    note_el=(f"Προς απόδοση {vrow['payable_books']:,.2f} € κατά τα βιβλία· διαφορά με myDATA {diff:,.2f} €".replace(",", "X").replace(".", ",").replace("X", ".")) if vrow else "",
-                    note_en=(f"Payable €{vrow['payable_books']:,.2f} per the books; difference with myDATA €{diff:,.2f}") if vrow else "",
-                    link="/vat"))
+                    state="issue" if max(map(abs, left)) > 1 else "ok",
+                    note_el=f"Κατά τα βιβλία {vat_words(vrow['payable_books'])}· διαφορά με myDATA {eur(diff)}" if vrow else "",
+                    note_en=f"Per the books {vat_words(vrow['payable_books'], 'en')}; difference with myDATA {eur(diff, 'en')}" if vrow else "",
+                    link=f"/month/{prev:%Y-%m}"))
     unclassified = db.scalar("SELECT count(*) FROM finding WHERE rule IN ('S06','P04')")
     out.append(dict(due=_last_working(ao.year, ao.month), el="Χαρακτηρισμοί εσόδων και εξόδων στο myDATA", en="Income and expense classifications in myDATA",
                     state="issue" if unclassified else "ok", note_el=f"{unclassified} παραστατικά χωρίς χαρακτηρισμό", note_en=f"{unclassified} documents not classified",
-                    link="/findings?area=purchases"))
-    out.append(dict(due=_last_working(ao.year, ao.month), el=f"ΑΠΔ e-ΕΦΚΑ και ΦΜΥ μισθοδοσίας {pm}", en=f"Social security and payroll tax returns {pm}",
-                    state="calendar", note_el="Από το ημερολόγιο· η μισθοδοσία δεν είναι σε αυτό το demo", note_en="From the calendar; payroll is not in this demo",
-                    link=None))
+                    link="/findings"))  # S06 and P04: two areas
+    # the tax withheld from wages is due at the end of the second month after they were paid (Law 4172/2013, art. 60)
+    paid = f"{prev.replace(day=1) - timedelta(days=1):%m/%Y}"
+    for el, en in ((f"ΑΠΔ e-ΕΦΚΑ μισθοδοσίας {pm}", f"Social security return, payroll of {pm}"),
+                   (f"Απόδοση ΦΜΥ μισθοδοσίας {paid}", f"Tax withheld from the payroll of {paid}")):
+        out.append(dict(due=_last_working(ao.year, ao.month), el=el, en=en, state="calendar", link=None,
+                        note_el="Από το ημερολόγιο· η μισθοδοσία δεν είναι σε αυτό το demo", note_en="From the calendar; payroll is not in this demo"))
     return sorted(out, key=lambda o: o["due"])
 
 

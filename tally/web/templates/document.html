@@ -1,54 +1,54 @@
 {% extends "base.html" %}
-{% from "partials/macros.html" import finding_table %}
+{% from "partials/macros.html" import term, th, copyable, copy_btn with context %}
 {% block title %}{{ d.FINCODE }}{% endblock %}
 {% block content %}
 <div class="page-head">
   <div>
-    <p class="eyebrow">{{ kind_label(d.kind) }}</p>
     <h1>{{ d.FINCODE }}{% if d.ISCANCEL %} <span class="tag high">{{ _('cancelled') }}</span>{% endif %}</h1>
-    <div class="sub">{{ d.TRNDATE|dt }} · {% if d.TRDR %}<a href="{{ prefix }}/partner/{{ d.TRDR }}">{{ d.trader }}</a> ({{ d.afm }}){% else %}{{ d.COMMENTS or '' }}{% endif %}</div>
+    <div class="sub">{{ kind_label(d.kind) }} · {{ d.TRNDATE|dt }} · {% if d.TRDR %}<a href="{{ prefix }}/partner/{{ d.TRDR }}">{{ d.trader }}</a> ({{ copyable(d.afm) }}){% else %}{{ d.COMMENTS or '' }}{% endif %}</div>
   </div>
 </div>
 
 {% if d.findings %}
-<div class="panel" style="margin-bottom:20px"><div class="panel-head"><h2>{{ _('Findings') }}</h2></div>{{ finding_table(d.findings) }}</div>
+<ul class="panel finding-list">{% for f in d.findings %}<li><a class="tag {{ f.severity }}" href="{{ prefix }}/finding/{{ f.key }}" data-tip="{{ rule_title(f.rule) }}&#10;{{ loc(f, 'action') }}">{{ f.rule }}</a>{{ loc(f, 'msg') }}</li>{% endfor %}</ul>
 {% endif %}
 
-<div class="two-col" style="align-items:start">
+<div class="two-col">
   <div class="panel">
-    <div class="panel-head"><h2>{{ _('In the books (ERP)') }}</h2></div>
+    <div class="panel-head"><h2>{{ term(_('In the books (ERP)'), 'books') }}</h2></div>
     <div class="panel-body">
       <dl class="kv">
-        <dt>{{ _('Net') }}</dt><dd>{{ d.NETAMNT|money }}</dd>
-        <dt>{{ _('VAT') }}</dt><dd>{{ d.VATAMNT|money }}</dd>
-        <dt>{{ _('Total') }}</dt><dd><b>{{ d.SUMAMNT|money }}</b></dd>
-        {% if d.SUPINV %}<dt>{{ _('Supplier invoice no.') }}</dt><dd>{{ d.SUPINV }}</dd>{% endif %}
-        {% if d.DUEDATE %}<dt>{{ _('Due') }}</dt><dd>{{ d.DUEDATE|dt }}</dd>{% endif %}
-        {% if d.open is not none %}<dt>{{ _('Open') }}</dt><dd>{% if d.open > 0.005 %}<span class="t-error">{{ d.open|money }}</span>{% else %}<span class="t-ok">{{ _('paid') }}</span>{% endif %}</dd>{% endif %}
-        {% if d.PAYMODE %}<dt>{{ _('Payment') }}</dt><dd>{{ d.PAYMODE }}{% if d.CHEQUENO %} · {{ _('cheque') }} {{ d.CHEQUENO }}, {{ _('due') }} {{ d.CHEQUEDUE|dt }}{% endif %}</dd>{% endif %}
-        {% if d.related_code %}<dt>{{ _('Related') }}</dt><dd><a href="{{ prefix }}/doc/{{ d.FINDOCS }}">{{ d.related_code }}</a></dd>{% endif %}
-        {% if d.MYDATA_TYPE %}<dt>{{ _('myDATA type') }}</dt><dd>{{ d.MYDATA_TYPE }}{% if d.MYDATA_CLASS %} · {{ d.MYDATA_CLASS }}{% endif %}</dd>
-        <dt>{{ _('myDATA status in ERP') }}</dt><dd>{{ d.MYDATA_STATUS or '—' }}{% if d.MYDATA_ERR %} · <span class="t-error">{{ d.MYDATA_ERR }}</span>{% endif %}</dd>
-        <dt>MARK (ERP)</dt><dd>{{ d.MYDATA_MARK or '—' }}</dd>{% endif %}
-        {% if d.COMMENTS %}<dt>{{ _('Comments') }}</dt><dd>{{ d.COMMENTS }}</dd>{% endif %}
+        <dt>{{ term(_('Net'), 'col_net') }}</dt><dd>{{ d.NETAMNT|money }}</dd>
+        <dt>{{ term(_('VAT'), 'col_vat') }}</dt><dd>{{ d.VATAMNT|money }}</dd>
+        <dt>{{ term(_('Total'), 'col_total') }}</dt><dd><b>{{ d.SUMAMNT|money }}</b></dd>
+        {% if d.SUPINV %}<dt>{{ term(_('Supplier invoice no.'), 'col_supinv') }}</dt><dd>{{ d.SUPINV }}</dd>{% endif %}
+        {% if d.DUEDATE %}<dt>{{ term(_('Due'), 'doc_due') }}</dt><dd>{{ d.DUEDATE|dt }}</dd>{% endif %}
+        {% if d.open is not none %}<dt>{% set ns = namespace(rows=[(_('Total'), d.SUMAMNT)]) %}{% for s in d.settled_by %}{% set ns.rows = ns.rows + [(s.FINCODE, -s.AMOUNT)] %}{% endfor %}{{ term(_('Open'), 'col_open', tape(ns.rows, d.open)) }}</dt><dd>{% if d.open > 0.005 %}<span class="t-error">{{ d.open|money }}</span>{% else %}<span class="t-ok">{{ _('paid') }}</span>{% endif %}</dd>{% endif %}
+        {% if d.PAYMODE %}<dt>{{ term(_('Payment'), 'doc_paymode') }}</dt><dd>{{ d.PAYMODE }}{% if d.CHEQUENO %} · {{ _('cheque') }} {{ d.CHEQUENO }}, {{ _('due') }} {{ d.CHEQUEDUE|dt }}{% endif %}</dd>{% endif %}
+        {% if d.related_code %}<dt>{{ term(_('Related'), 'doc_related') }}</dt><dd><a href="{{ prefix }}/doc/{{ d.FINDOCS }}">{{ d.related_code }}</a></dd>{% endif %}
+        {% if d.MYDATA_TYPE %}<dt>{{ term(_('myDATA type'), 'doc_type') }}</dt><dd>{{ d.MYDATA_TYPE }}{% if d.MYDATA_CLASS %} · {{ d.MYDATA_CLASS }}{% endif %}</dd>
+        <dt>{{ term(_('myDATA status in ERP'), 'doc_erp_status') }}</dt><dd>{{ d.MYDATA_STATUS or '—' }}{% if d.MYDATA_ERR %} · <span class="t-error">{{ d.MYDATA_ERR }}</span>{% endif %}</dd>
+        <dt>{{ term('MARK (ERP)', 'doc_erp_mark') }}</dt><dd>{% if d.MYDATA_MARK %}{{ copyable(d.MYDATA_MARK) }}{% else %}—{% endif %}</dd>{% endif %}
+        {% if d.COMMENTS %}<dt>{{ term(_('Comments'), 'doc_comments') }}</dt><dd>{{ d.COMMENTS }}</dd>{% endif %}
       </dl>
     </div>
   </div>
   <div class="panel">
-    <div class="panel-head"><h2>{{ _('In myDATA') }}</h2></div>
+    <div class="panel-head"><h2>{{ term(_('In myDATA'), 'in_mydata') }}</h2></div>
     <div class="panel-body">
       {% set m = d.mydata %}
       {% if m %}
       <dl class="kv">
-        <dt>MARK</dt><dd><b>{{ m.mark }}</b> <span class="muted">({{ _('matched by') }} {{ m.how }})</span></dd>
-        <dt>{{ _('Type') }}</dt><dd>{{ m.inv_type }}</dd>
-        <dt>{{ _('Issuer') }}</dt><dd>{{ m.issuer_name }} · {{ m.issuer_afm }}</dd>
-        <dt>{{ _('Receiver') }}</dt><dd>{{ m.counter_name }} · {{ m.counter_afm }}</dd>
-        <dt>{{ _('Number') }}</dt><dd>{{ m.series }} {{ m.aa }} · {{ m.issue_date|dt }}</dd>
-        <dt>{{ _('Net') }}</dt><dd {% if (m.net - d.NETAMNT)|abs > 0.01 and d.country == 'GR' %}class="t-error"{% endif %}>{{ m.net|money }}</dd>
-        <dt>{{ _('VAT') }}</dt><dd {% if (m.vat - d.VATAMNT)|abs > 0.01 and d.country == 'GR' %}class="t-error"{% endif %}>{{ m.vat|money }}</dd>
-        <dt>{{ _('Classified') }}</dt><dd>{% if m.classified %}<span class="t-ok">{{ _('yes') }}</span> {{ m.classification or '' }}{% elif m.inv_type == '9.3' %}—{% else %}<span class="t-error">{{ _('no') }}</span>{% endif %}</dd>
-        {% if m.cancelled %}<dt>{{ _('Cancelled') }}</dt><dd>{{ _('yes') }}</dd>{% endif %}
+        <dt>{{ term('MARK', 'doc_mark') }}</dt><dd><span class="about" tabindex="0" data-tip="{{ _('Matched by') }}: {{ how_label(m.how) }}">{{ m.mark }}</span>{{ copy_btn(m.mark) }}</dd>
+        <dt>{{ term(_('Type'), 'doc_type') }}</dt><dd>{{ m.inv_type }}</dd>
+        <dt>{{ term(_('Issuer'), 'doc_issuer') }}</dt><dd>{{ m.issuer_name }} · {{ m.issuer_afm }}</dd>
+        <dt>{{ term(_('Receiver'), 'doc_receiver') }}</dt><dd>{{ m.counter_name }} · {{ m.counter_afm }}</dd>
+        <dt>{{ term(_('Number'), 'doc_number') }}</dt><dd>{{ m.series }} {{ m.aa }} · {{ m.issue_date|dt }}</dd>
+        <dt>{{ term(_('Net'), 'col_net') }}</dt><dd {% if (m.net - d.NETAMNT)|abs > 0.01 and d.country == 'GR' %}class="t-error"{% endif %}>{{ m.net|money }}</dd>
+        <dt>{{ term(_('VAT'), 'col_vat') }}</dt><dd {% if (m.vat - d.VATAMNT)|abs > 0.01 and d.country == 'GR' %}class="t-error"{% endif %}>{{ m.vat|money }}</dd>
+        <dt>{{ term(_('Classified'), 'doc_classified') }}</dt><dd>{% if m.classified %}<span class="t-ok">{{ _('yes') }}</span> {{ m.classification or '' }}{% elif m.inv_type == '9.3' %}—{% else %}<span class="t-error">{{ _('no') }}</span>{% endif %}</dd>
+        {% if m.channel %}<dt>{{ term(_('Issued through'), 'doc_channel') }}</dt><dd>{{ {'provider': _('e-invoicing provider'), 'erp': 'ERP', 'timologio': 'timologio'}[m.channel] }}</dd>{% endif %}
+        {% if m.cancelled %}<dt>{{ term(_('Cancelled'), 'doc_cancelled') }}</dt><dd>{{ _('yes') }}</dd>{% endif %}
       </dl>
       {% elif d.MYDATA_TYPE %}<p class="t-error">{{ _('Not found in myDATA.') }}</p>
       {% else %}<p class="muted">{{ _('Not a myDATA document.') }}</p>{% endif %}
@@ -57,33 +57,31 @@
 </div>
 
 {% if d.lines %}
-<div class="panel" style="margin-top:20px">
-  <div class="panel-head"><h2>{{ _('Lines') }}</h2></div>
-  <div class="table-wrap"><table>
-    <thead><tr><th>#</th><th>{{ _('Item') }}</th><th class="num">{{ _('Quantity') }}</th><th class="num">{{ _('Price') }}</th><th class="num">{{ _('Net') }}</th><th class="num">{{ _('VAT %') }}</th><th class="num">{{ _('VAT') }}</th></tr></thead>
-    <tbody>{% for l in d.lines %}<tr><td>{{ l.LINENUM }}</td><td>{{ l.NAME if lang == 'el' else (l.NAME_EN or l.NAME) }}<span class="sub">{{ l.CODE }}</span></td><td class="num">{{ l.QTY1|num(2) }} {{ l.MTRUNIT }}</td><td class="num">{{ l.PRICE|num(4 if l.PRICE < 5 else 2) }}</td><td class="num">{{ l.LINEVAL|money }}</td><td class="num">{{ l.VATPRC|num(0) }}</td><td class="num">{{ l.VATAMNT|money }}</td></tr>{% endfor %}</tbody>
+<div class="panel">
+  <div class="panel-head"><h2>{{ term(_('Lines'), 'lines') }}</h2></div>
+  <div class="table-wrap" tabindex="0"><table>
+    <thead><tr>{{ th('#', 'line_no') }}{{ th(_('Item'), 'line_item') }}{{ th(_('Quantity'), 'line_qty', true) }}{{ th(_('Price'), 'line_price', true) }}{{ th(_('Net'), 'line_net', true) }}{{ th(_('VAT %'), 'line_rate', true) }}{{ th(_('VAT'), 'line_vat', true) }}</tr></thead>
+    <tbody>{% for l in d.lines %}<tr><td>{{ l.LINENUM }}</td><td><span class="about" tabindex="0" data-tip="{{ l.CODE }}">{{ l.NAME if lang == 'el' else (l.NAME_EN or l.NAME) }}</span></td><td class="num">{{ l.QTY1|num(2) }} {{ l.MTRUNIT }}</td><td class="num">{{ l.PRICE|num(4 if l.PRICE < 5 else 2) }}</td><td class="num">{{ l.LINEVAL|money }}</td><td class="num">{{ l.VATPRC|num(0) }}</td><td class="num">{{ l.VATAMNT|money }}</td></tr>{% endfor %}</tbody>
   </table></div>
 </div>
 {% endif %}
 
-<div class="two-col" style="margin-top:20px; align-items:start">
-  <div class="panel">
-    <div class="panel-head"><h2>{{ _('Settlement') }}</h2></div>
-    {% if d.settled_by or d.settles or d.notes %}
-    <div class="table-wrap"><table><tbody>
+<div class="two-col">
+  {% if d.settled_by or d.settles or d.notes %}<div class="panel">
+    <div class="panel-head"><h2>{{ term(_('Settlement'), 'settlement') }}</h2></div>
+    <div class="table-wrap" tabindex="0"><table><tbody>
       {% for s in d.settled_by %}<tr><td>{{ _('settled by') }}</td><td><a href="{{ prefix }}/doc/{{ s.FINDOC }}">{{ s.FINCODE }}</a></td><td>{{ s.TRNDATE|dt }}</td><td>{{ s.PAYMODE or '' }}</td><td class="num">{{ s.AMOUNT|money }}</td></tr>{% endfor %}
       {% for s in d.settles %}<tr><td>{{ _('settles') }}</td><td><a href="{{ prefix }}/doc/{{ s.FINDOC }}">{{ s.FINCODE }}</a></td><td>{{ s.TRNDATE|dt }}</td><td></td><td class="num">{{ s.AMOUNT|money }}</td></tr>{% endfor %}
       {% for n in d.notes %}<tr><td>{{ _('delivery note') }}</td><td><a href="{{ prefix }}/doc/{{ n.FINDOC }}">{{ n.FINCODE }}</a></td><td>{{ n.TRNDATE|dt }}</td><td>{{ n.MYDATA_MARK or '' }}</td><td class="num">{{ n.SUMAMNT|money }}</td></tr>{% endfor %}
     </tbody></table></div>
-    {% else %}<div class="empty">{{ _('Nothing settled yet.') }}</div>{% endif %}
-  </div>
-  <div class="panel">
-    <div class="panel-head"><h2>{{ _('At the bank') }}</h2></div>
+  </div>{% endif %}
+  {% if d.bank or (d.kind in ('receipt', 'payment', 'ledger') and d.BANKACC) %}<div class="panel">
+    <div class="panel-head"><h2>{{ term(_('At the bank'), 'doc_bank') }}</h2></div>
     {% if d.bank %}
-    <div class="table-wrap"><table><tbody>
-      {% for b in d.bank %}<tr><td>{{ b.booked_on|dt }}</td><td>{{ b.account }}</td><td class="wrap">{{ b.description }}<span class="sub">{{ b.reference or '' }} · {{ _('matched by') }} {{ b.how }}</span></td><td class="num">{{ b.amount|money }}</td></tr>{% endfor %}
+    <div class="table-wrap" tabindex="0"><table><tbody>
+      {% for b in d.bank %}<tr><td>{{ b.booked_on|dt }}</td><td>{{ b.account }}</td><td class="cut"><span class="about" tabindex="0" data-tip="{{ b.description }}{% if b.reference %}&#10;{{ b.reference }}{% endif %}&#10;{{ _('Matched by') }}: {{ how_label(b.how) }}">{{ b.description }}</span></td><td class="num">{{ b.amount|money }}</td></tr>{% endfor %}
     </tbody></table></div>
-    {% else %}<div class="empty">{% if d.kind in ('receipt', 'payment', 'ledger') and d.BANKACC %}<span class="t-error">{{ _('No bank line matched.') }}</span>{% else %}{{ _('Not a bank document.') }}{% endif %}</div>{% endif %}
-  </div>
+    {% else %}<div class="empty t-error">{{ _('No bank line matched.') }}</div>{% endif %}
+  </div>{% endif %}
 </div>
 {% endblock %}
