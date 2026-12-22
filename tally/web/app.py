@@ -22,6 +22,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from .. import db
 from ..config import settings
+from ..domain import triple as three
 from ..domain import views, work
 from ..domain.rules import AREAS, OWNER, OWNERS, RULES
 from ..i18n import T
@@ -382,6 +383,20 @@ def bank(request: Request, account: OptionalId = None, status: str | None = None
     return render(request, "bank.html", accounts=views.bank_accounts(), rows=views.bank_lines(account, status, q, month), account=account,
                   status=status, q=q, month=month, months=views.months_available(),
                   issues=views.findings(area="bank"))
+
+
+@app.get("/triple", response_class=HTMLResponse, include_in_schema=False)
+def triple_page(request: Request, q: str | None = None, status: str | None = None, at: str | None = None, kind: str | None = None,
+                month: str | None = None):
+    """Every document in the books, in myDATA and at the bank, side by side."""
+    if (r := need_data(request)):
+        return r
+    status = status if status in three.VIEWS else "problem"
+    at = at if at in {f"{p}-{s}" for p, states in three.LINKS.items() for s in states} else None
+    kind = kind if kind in ("sales", "purchases") else None
+    d = three.triple(status, at, kind, month or None, q)
+    return render(request, "triple.html", d=d, rows=d["rows"][:400], total=len(d["rows"]), q=q, status=status, at=at, kind=kind, month=month,
+                  months=views.months_available())
 
 
 @app.get("/receivables", response_class=HTMLResponse, include_in_schema=False)

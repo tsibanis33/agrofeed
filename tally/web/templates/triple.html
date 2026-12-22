@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% from "partials/macros.html" import info, term, th with context %}
+{% set WHY = {'twice': _('booked twice'), 'live': _('still live'), 'md_cancelled': _('cancelled there'), 'amount': _('another amount'), 'cancelled': _('cancelled'),
+  'credit': _('credit note'), 'offset': _('offset by a credit note'), 'cash': _('paid in cash'), 'returned': _('cheque came back'), 'short': _('less arrived'),
+  'nobank': _('booked, no bank line'), 'cheque': _('cheque not due yet'), 'recent': _('not on the statement yet'), 'overdue': _('overdue balance'),
+  'notdue': _('not due yet'), 'paid_twice': _('paid twice')} %}
+{% set STATE = {'ok': _('agrees'), 'diff': _('differs'), 'missing': _('missing'), 'wait': _('waiting'), 'na': _('not expected'), 'nobooks': _('not in the books')} %}
+{% set LINK = {'mydata': {'ok': _('agree'), 'diff': _('differ'), 'missing': _('missing from myDATA'), 'nobooks': _('missing from the books')},
+  'bank': {'ok': _('agree'), 'diff': _('differ'), 'missing': _('missing from the bank'), 'nobooks': _('missing from the books'), 'wait': _('waiting')}} %}
+{% macro stage(p, wire='') %}<td class="stage"><div class="stage-in"><span class="node {{ p.state }}" role="img" aria-label="{{ STATE[p.state] }}"></span><span class="stage-what">{% if p.amount %}{{ p.amount|money }}{% elif p.state == 'na' %}{{ '' if p.why else '–' }}{% elif p.state != 'wait' %}{{ STATE[p.state] }}{% endif %}{% if p.why %}<span class="sub">{{ WHY[p.why] }}</span>{% endif %}</span>{% if wire %}<i class="wire {{ wire }}"></i>{% endif %}</div></td>{% endmacro %}
+{% macro place(label, n, key) %}<div class="place"><b>{{ term(label, key) }}</b><span>{{ n|num(0) }}</span></div>{% endmacro %}
+{% macro link(title, key, place) %}<div class="link"><div class="link-title">{{ term(title, key) }}</div><ul>
+  {% for s, c in d.links[place].items() %}{% set code = place ~ '-' ~ s %}
+  <li>{% if c.n %}<a href="{{ prefix }}/triple{{ qs(request, at=code, status=None) }}" {% if at == code %}aria-current="true"{% endif %}>{% else %}<span class="none">{% endif %}<span class="node {{ 'missing' if s == 'nobooks' else s }}" aria-hidden="true"></span><b>{{ c.n|num(0) }}</b><span>{{ LINK[place][s] }}</span><span class="sum">{{ c.amount|money(0) }}</span>{% if c.n %}</a>{% else %}</span>{% endif %}</li>{% endfor %}
+</ul></div>{% endmacro %}
+{% block title %}{{ _('Three-way match') }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <h1>{{ _('Three-way match') }}{{ info(tip('x_page')) }}</h1>
+  <form class="filters" method="get">
+    {% if at %}<input type="hidden" name="at" value="{{ at }}">{% elif status != 'problem' %}<input type="hidden" name="status" value="{{ status }}">{% endif %}
+    <input type="text" name="q" value="{{ q or '' }}" aria-label="{{ _('Name, number, tax number, MARK') }}" placeholder="{{ _('Name, number, tax number, MARK') }}" size="26">
+    <select name="kind" aria-label="{{ _('Kind') }}" onchange="this.form.submit()"><option value="">{{ _('Sales and purchases') }}</option><option value="sales" {% if kind == 'sales' %}selected{% endif %}>{{ _('Sales') }}</option><option value="purchases" {% if kind == 'purchases' %}selected{% endif %}>{{ _('Purchases') }}</option></select>
+    <select name="month" aria-label="{{ _('Month') }}" onchange="this.form.submit()"><option value="">{{ _('All months') }}</option>{% for m in months %}<option value="{{ m }}" {% if m == month %}selected{% endif %}>{{ m|month }}</option>{% endfor %}</select>
+    <button class="btn" type="submit">{{ _('Search') }}</button>
+  </form>
+</div>
+<div class="panel triple">
+  {{ place(_('Books'), d.places.books, 'x_books') }}
+  {{ link(_('Books with myDATA'), 'x_link_mydata', 'mydata') }}
+  {{ place('myDATA', d.places.mydata, 'x_mydata') }}
+  {{ link(_('Books with the bank'), 'x_link_bank', 'bank') }}
+  {{ place(_('Bank'), d.places.bank, 'x_bank') }}
+</div>
+<div class="panel">
+  <div class="panel-head">
+    <nav class="tabs">
+      {% for k, l in [('problem', _('To look at')), ('missing', _('Something missing')), ('diff', _('Something differs')), ('wait', _('Waiting')), ('ok', _('Complete')), ('all', _('All'))] %}
+      <a href="{{ prefix }}/triple{{ qs(request, status=k, at=None) }}" {% if not at and status == k %}aria-current="page"{% endif %} data-tip="{{ tip('tab_triple_' ~ k) }}">{{ l }} <span class="n">{{ d.counts[k]|num(0) }}</span></a>
+      {% endfor %}
+    </nav>
+    {% if at %}<span>{{ _('Books with myDATA') if at.startswith('mydata') else _('Books with the bank') }}: {{ LINK[at.split('-')[0]][at.split('-')[1]] }} <a class="u" href="{{ prefix }}/triple{{ qs(request, at=None) }}">{{ _('Clear') }}</a></span>{% endif %}
+  </div>
+  {% if rows %}
+  <div class="table-wrap" tabindex="0"><table class="grid stages">
+    <thead><tr>{{ th(_('Date'), 'x_date') }}{{ th(_('Document'), 'x_doc') }}{{ th(_('Customer or supplier'), 'col_partner') }}{{ th(_('Books'), 'x_books') }}{{ th('myDATA', 'x_mydata') }}{{ th(_('Bank'), 'x_bank') }}{{ th(_('Findings'), 'x_rules') }}</tr></thead>
+    <tbody>
+    {% for r in rows %}
+      <tr>
+        <td>{{ r.date|dt }}</td>
+        <td class="cut">{% if r.findoc %}<a href="{{ prefix }}/doc/{{ r.findoc }}">{{ r.code }}</a>{% if r.supinv %}<span class="sub">{{ r.supinv }}</span>{% endif %}{% elif r.bank_txn_id %}<a href="{{ prefix }}/bank?status=issues#t{{ r.bank_txn_id }}">{{ _('bank line') }}</a><span class="sub" data-tip="{{ r.text }}">{{ r.text }}</span>{% else %}{{ r.code }}<span class="sub">MARK {{ r.mark }}</span>{% endif %}</td>
+        <td class="cut">{% if r.trdr %}<a href="{{ prefix }}/partner/{{ r.trdr }}" data-tip="{{ r.name }}&#10;{{ _('Tax number') }} {{ r.afm }}">{{ r.name }}</a>{% else %}{{ r.name or '' }}{% endif %}</td>
+        {{ stage(r.books, 'missing' if r.link.mydata == 'nobooks' else r.link.mydata) }}{{ stage(r.mydata, 'missing' if r.link.bank == 'nobooks' else r.link.bank) }}{{ stage(r.bank) }}
+        <td>{% for rule, key in r.findings %}<a class="tag {{ RULES[rule].severity }}" href="{{ prefix }}/finding/{{ key }}" data-tip="{{ rule_title(rule) }}">{{ rule }}</a>{% endfor %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  {% if total > rows|length %}<div class="pager">{{ _('Showing the latest 400; sorting and sums cover only these. Narrow with the month or the search.') }}</div>{% endif %}
+  {% else %}<div class="empty">{{ _('Nothing found here.') }}</div>{% endif %}
+</div>
+{% endblock %}

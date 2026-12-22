@@ -24,7 +24,7 @@
   <nav class="nav" aria-label="{{ _('Sections') }}">
     {% for group, items in [
       (_('Daily work'), [('/', _('Today'), 'today', tip('nav_today'), 'T'), ('/findings', _('Findings'), 'findings', tip('nav_findings'), 'F'), ('/entries', _('Entries'), 'entries', tip('e_page'), 'E'), ('/chase', _('Suppliers to write to'), 'chase', tip('c_page'), 'C')]),
-      (_('Books'), [('/sales', _('Sales'), 'sales', tip('nav_sales'), 'S'), ('/purchases', _('Purchases'), 'purchases', tip('nav_purchases'), 'P'), ('/deliveries', _('Delivery notes'), 'deliveries', tip('d_page'), 'D'), ('/bank', _('Bank'), 'bank', tip('nav_bank'), 'B'), ('/receivables', _('Receivables'), 'receivables', tip('nav_receivables'), 'R')]),
+      (_('Books'), [('/triple', _('Three-way match'), 'triple', tip('nav_triple'), 'L'), ('/sales', _('Sales'), 'sales', tip('nav_sales'), 'S'), ('/purchases', _('Purchases'), 'purchases', tip('nav_purchases'), 'P'), ('/deliveries', _('Delivery notes'), 'deliveries', tip('d_page'), 'D'), ('/bank', _('Bank'), 'bank', tip('nav_bank'), 'B'), ('/receivables', _('Receivables'), 'receivables', tip('nav_receivables'), 'R')]),
       (_('Tax'), [('/vat', _('VAT'), 'vat', tip('nav_vat'), 'V'), ('/month/' ~ nav.month, _('Month close'), 'month', tip('nav_month'), 'M')]),
       (_('Reports'), [('/overview', _('Overview'), 'overview', tip('nav_overview'), 'O'), ('/assistant', _('Assistant'), 'assistant', tip('nav_assistant'), 'A')])] %}
     <div class="nav-group" role="group" aria-label="{{ group }}">

@@ -52,6 +52,7 @@ The menu groups the pages by daily work, books, tax and reports, with the findin
 | `/overview` | For management: VAT at risk, money with no match, finance hours a month by hand against automated. |
 | `/sales`, `/purchases` | Every document with its myDATA status; filters for issues and documents with no MARK. |
 | `/doc/{id}` | One document: lines, myDATA record, settlement, bank line and findings. |
+| `/triple` | Books, myDATA and bank side by side for every invoice: which place is missing it, which differs, what is only not due yet. Also what myDATA or the bank holds and the books do not. |
 | `/bank` | Balances, statement lines and what each matched; transfers with no reference, with the invoices that add up to them. |
 | `/receivables` | Ageing per customer, what falls due per supplier. |
 | `/vat` | Output and input VAT per month, books against myDATA. |

@@ -6,7 +6,7 @@ import pytest
 
 from tally.web.tips import TIPS
 
-PAGES = ["/", "/overview", "/sales", "/purchases", "/bank", "/receivables", "/receivables?tab=suppliers", "/vat", "/findings",
+PAGES = ["/", "/overview", "/sales", "/purchases", "/bank", "/triple", "/receivables", "/receivables?tab=suppliers", "/vat", "/findings",
          "/doc/1", "/partner/1", "/search?q=1", "/month/2026-11", "/month/2026-12", "/chase", "/entries", "/deliveries", "/clients",
          "/finding/S01"]
 AMOUNT = r"-?€?-?[\d.,]+(?: €)?"

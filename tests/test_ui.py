@@ -11,7 +11,7 @@ import pytest
 
 sync_api = pytest.importorskip("playwright.sync_api")
 
-PAGES = ["/", "/overview", "/sales", "/purchases", "/bank", "/receivables", "/receivables?tab=suppliers", "/vat", "/findings",
+PAGES = ["/", "/overview", "/sales", "/purchases", "/bank", "/triple", "/receivables", "/receivables?tab=suppliers", "/vat", "/findings",
          "/findings?rule=S01", "/assistant?tool=daily_brief", "/how-it-works", "/assumptions", "/made-to-fit", "/search?q=Δούκας",
          "/doc/1", "/partner/1", "/month/2026-11", "/chase", "/entries", "/deliveries", "/clients"]
 
@@ -305,4 +305,14 @@ def test_choose_the_customer_and_record_the_invoice_beside_the_list(page):
     page.locator("#drawer .seg label", has_text="Εγκρίθηκε").click()
     page.click("#drawer button[value=stay]")
     page.locator("tr .chip.approved").wait_for()
+    assert page.errors == []
+
+
+def test_the_three_way_match_fits_a_laptop_and_opens_findings_beside_it(page):
+    page.goto("/triple")
+    assert page.evaluate("(w => w.scrollWidth - w.clientWidth)(document.querySelector('.table-wrap'))") <= 0
+    page.click(".link a:has-text('λείπουν από το myDATA')")
+    assert "at=mydata-missing" in page.url
+    page.click("main table a.tag")
+    page.wait_for_selector(".drawer.is-open .fresh")
     assert page.errors == []

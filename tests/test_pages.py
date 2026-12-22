@@ -5,7 +5,8 @@ import pytest
 
 from tally import db
 
-PAGES = ["/", "/overview", "/sales", "/sales?status=issues", "/purchases", "/purchases?status=nomark", "/bank",
+PAGES = ["/", "/overview", "/sales", "/sales?status=issues", "/purchases", "/purchases?status=nomark", "/bank", "/triple",
+         "/triple?status=all", "/triple?at=bank-missing&kind=sales", "/triple?at=nonsense&status=nonsense",
          "/bank?status=open", "/receivables", "/receivables?tab=suppliers", "/vat", "/findings", "/findings?area=bank",
          "/search?q=ΣΠΑΝ", "/assistant", "/assistant?tool=daily_brief", "/assistant?tool=vat_return&arg=2026-11",
          "/how-it-works", "/assumptions", "/made-to-fit", "/api/docs"]
