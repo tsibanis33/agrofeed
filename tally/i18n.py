@@ -17,8 +17,8 @@ T = {
         "Οι λίστες του myDATA προσομοιώνονται στη μορφή που τις επιστρέφει η ΑΑΔΕ. Στην παραγωγή κατεβαίνουν με τους κωδικούς της εταιρείας.",
     "Bank statements are simulated as camt.053 lines. Fees, cheque deposits and own transfers follow common Greek bank practice.":
         "Τα αντίγραφα κίνησης προσομοιώνονται ως γραμμές camt.053. Προμήθειες, καταθέσεις επιταγών και μεταφορές μεταξύ λογαριασμών ακολουθούν τη συνήθη πρακτική των ελληνικών τραπεζών.",
-    "Feeds, feed maize, bran, oilseed meals and premixes carry 6 % VAT; other cereals and oils 13 %; packaging, minerals and services 24 %. Intra-EU soybean meal is bought with reverse charge at 6 %. The rates sit on the items.":
-        "Οι ζωοτροφές, το κτηνοτροφικό καλαμπόκι, τα πίτυρα, τα άλευρα ελαιούχων σπόρων και τα premix έχουν ΦΠΑ 6 %· τα λοιπά σιτηρά και τα έλαια 13 %· η συσκευασία, τα ορυκτά και οι υπηρεσίες 24 %. Το ενδοκοινοτικό σογιάλευρο αγοράζεται με αυτοπαράδοση ΦΠΑ 6 %. Οι συντελεστές βρίσκονται στα είδη.",
+    "Basic foods carry 13 % VAT, electricity 6 %, all other goods and services 24 %. Intra-EU purchases go through reverse charge at the rate of each item. The rates sit on the items.":
+        "Τα βασικά τρόφιμα έχουν ΦΠΑ 13 %, η ηλεκτρική ενέργεια 6 % και τα υπόλοιπα αγαθά και υπηρεσίες 24 %. Στις ενδοκοινοτικές αγορές γίνεται αυτοπαράδοση με τον συντελεστή κάθε είδους. Οι συντελεστές βρίσκονται στα είδη.",
     "Monthly VAT return (double-entry books). The VAT figures here are an indication, not the return.":
         "Μηνιαία δήλωση ΦΠΑ (διπλογραφικά βιβλία). Τα ποσά ΦΠΑ εδώ είναι ένδειξη, όχι η δήλωση.",
     "Matching tolerances (date window, amount, fee kept by the payer's bank) and the cash limit are settings, not code.":
@@ -137,7 +137,7 @@ T = {
     "the company": "η εταιρεία",
     "customers and suppliers, with tax number, terms, credit limit, IBAN":
         "πελάτες και προμηθευτές, με ΑΦΜ, όρους, πιστωτικό όριο, IBAN",
-    "items: feeds, raw materials, services": "είδη: ζωοτροφές, πρώτες ύλες, υπηρεσίες",
+    "items: products, raw materials, services": "είδη: προϊόντα, πρώτες ύλες, υπηρεσίες",
     "every document: sales, delivery notes, purchases, receipts, payments, ledger entries":
         "κάθε παραστατικό: πωλήσεις, δελτία, αγορές, εισπράξεις, πληρωμές, λογιστικές εγγραφές",
     "document lines": "γραμμές παραστατικών",
@@ -273,8 +273,8 @@ T = {
         "Υπενθυμίσεις προς πελάτες από τη λίστα ληξιπρόθεσμων, έτοιμες για αποστολή.",
     "Matching proposals sent back to the ERP as a file for the accountant to import.":
         "Προτάσεις συμψηφισμού προς το ERP ως αρχείο, για να τις εισαγάγει ο λογιστής.",
-    "Cost per tonne of feed from purchases of raw materials, energy and transport.":
-        "Κόστος ανά τόνο ζωοτροφής από τις αγορές πρώτων υλών, ενέργειας και μεταφορών.",
+    "Cost per product from purchases of goods, raw materials, energy and transport.":
+        "Κόστος ανά προϊόν από τις αγορές εμπορευμάτων, πρώτων υλών, ενέργειας και μεταφορών.",
     "A month-end close checklist that ticks itself when the checks are clean.":
         "Λίστα κλεισίματος μήνα που τσεκάρεται μόνη της όταν οι έλεγχοι είναι καθαροί.",
     "What stays the same": "Τι μένει ίδιο",

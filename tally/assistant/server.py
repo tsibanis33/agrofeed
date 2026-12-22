@@ -26,7 +26,7 @@ from . import tools
 log = logging.getLogger("tally.assistant")
 AUDIT = Path(os.environ.get("TALLY_AUDIT_LOG", "tally-assistant.jsonl"))
 
-INSTRUCTIONS = f"""The accounting control room of a feed mill ({settings.company_name_en}): a read-only copy of its ERP (sales, purchases,
+INSTRUCTIONS = f"""The accounting control room of a trading company ({settings.company_name_en}): a read-only copy of its ERP (sales, purchases,
 receipts, payments, delivery notes), what the tax authority's myDATA holds for it, and its bank statements, reconciled every
 night. The data date is {settings.as_of:%d/%m/%Y}; "today" means that date.
 
@@ -65,7 +65,7 @@ def _audit(name: str, args: dict, started: float, error: str | None) -> None:
 
 
 def make() -> MCPServer:
-    server = MCPServer("tally", title="Feed mill accounting control", instructions=INSTRUCTIONS, version="1.0")
+    server = MCPServer("tally", title="Accounting control", instructions=INSTRUCTIONS, version="1.0")
     for fn in tools.TOOLS:
         fn.__doc__ = inspect.cleandoc(fn.__doc__ or "")
 

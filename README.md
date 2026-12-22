@@ -1,11 +1,11 @@
 # Tally
 
-Sales, purchases, myDATA and the bank in one daily reconciliation, for a manufacturer that sells on credit and
+Sales, purchases, myDATA and the bank in one daily reconciliation, for a company that sells on credit and
 collects by transfer and cheque. Reads a copy of the ERP (documents, lines, traders, items, settlements), the
 myDATA income and expense lists and the bank statements, matches them, and lists every difference with the
 document behind it and what to do about it. The same data is served to an AI assistant through an MCP server.
 
-Runs on a **fictional feed producer**: a year and a half of books (about 70 customers, 17 suppliers, 3,500 documents),
+Runs on a **fictional maker and wholesaler of consumer goods**: a year and a half of books (about 70 customers, 17 suppliers, 3,500 documents),
 the matching myDATA records, 1,500 statement lines on three bank accounts, and about 60 planted mistakes. The
 ERP tables follow the shape of a common Greek ERP (`FINDOC`, `MTRLINES`, `TRDR`, `MTRL`, `TRDTRNMATCH`). No real
 company, person, tax ID or IBAN appears.

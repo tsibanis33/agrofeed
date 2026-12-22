@@ -119,10 +119,10 @@ def test_csv_text_cannot_become_a_formula():
 
 # ---- assistant ------------------------------------------------------------------------------------------------------------
 def test_quantities_and_percentages_are_not_euros(seeded):
-    row = next(ln for ln in tools.sales("2026-11", "item").splitlines() if "| ΤΝ |" in ln)
+    row = next(ln for ln in tools.sales("2026-11", "item").splitlines() if "| ΚΙΒ |" in ln)
     assert "€" not in row.split("|")[2] and "€" in row.split("|")[4]
     code = db.scalar("SELECT FINCODE FROM FINDOC WHERE SOSOURCE = 1351 LIMIT 1")
-    line = next(ln for ln in tools.document(code).splitlines() if "| ΤΝ |" in ln)
+    line = next(ln for ln in tools.document(code).splitlines() if "| ΚΙΒ |" in ln)
     assert "€" not in line.split("|")[2] and "€" not in line.split("|")[6]
 
 
@@ -154,7 +154,7 @@ def test_code_parses_on_the_oldest_supported_python():
 
 
 # ---- reconciliation ---------------------------------------------------------------------------------------------------------
-@pytest.mark.parametrize("seed", [118, 125, 131, 172])
+@pytest.mark.parametrize("seed", [1, 3, 208, 213])
 def test_short_receipt_found_by_name_alone(other_db, seed):
     """No IBAN, no reference, booked a day or more apart: the date penalty used to hide the B03."""
     generate(seed=seed)

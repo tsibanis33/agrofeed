@@ -107,8 +107,8 @@ TIPS: dict[str, tuple[str, str]] = {
     "vat_payable": ("ΦΠΑ εκροών μείον ΦΠΑ εισροών, από τα βιβλία. Αρνητικό σημαίνει πιστωτικό υπόλοιπο.", "Output VAT less input VAT, from the books. Negative means a credit."),
     "vat_payable_md": ("Ο ίδιος υπολογισμός με όσα έχουν διαβιβαστεί στο myDATA, χωρίς τα ακυρωμένα.", "The same calculation on what was sent to myDATA, cancelled documents left out."),
     "vat_diff": ("Πληρωτέος κατά τα βιβλία μείον πληρωτέος κατά το myDATA. Πάνω από 1 € γίνεται εύρημα.", "Payable per the books less payable per myDATA. Above €1 it becomes a finding."),
-    "vat_rc": ("ΦΠΑ στις ενδοκοινοτικές αποκτήσεις: κάθε γραμμή με τον συντελεστή του είδους της (σογιάλευρο 6 %). Μπαίνει και στις εκροές και στις εισροές, άρα δεν αλλάζει τον πληρωτέο.",
-               "VAT on intra-EU purchases: each line at its item's rate (soybean meal 6 %). It counts as both output and input, so the payable does not change."),
+    "vat_rc": ("ΦΠΑ στις ενδοκοινοτικές αποκτήσεις: κάθε γραμμή με τον συντελεστή του είδους της. Μπαίνει και στις εκροές και στις εισροές, άρα δεν αλλάζει τον πληρωτέο.",
+               "VAT on intra-EU purchases: each line at its item's rate. It counts as both output and input, so the payable does not change."),
     "vat_rc_md": ("Ο ΦΠΑ των παραστατικών 14.1 στο myDATA.", "The VAT of the type 14.1 documents in myDATA."),
     "vat_findings": ("Μήνες με διαφορά ΦΠΑ, μετρητά πάνω από το όριο, μη έγκυροι ΑΦΜ.", "Months with a VAT difference, cash above the limit, tax numbers that are not valid."),
     # --- receivables, payables ---

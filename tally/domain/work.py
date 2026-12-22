@@ -357,12 +357,13 @@ def _letter(g: dict, co: dict, lang: str) -> tuple[str, str]:
 ENTRY_RULES = ("B01", "B07", "B06", "B03", "B04", "P01", "P07")
 ACCOUNT = {"bank": ("38.03.{:02d}", "Καταθέσεις όψεως", "Sight deposits"), "charges": ("65.98.00", "Τραπεζικά έξοδα", "Bank charges"),
            "vat": ("54.00.20.{:02d}", "ΦΠΑ εισροών {}%", "Input VAT {}%"), "unknown": ("—", "Να οριστεί", "To be chosen")}
-# where a supplier's invoice goes, by the supplier's category; a category that is not here is a raw material
-COST = {"": ("24.01.00", "Αγορές πρώτων υλών", "Purchases of raw materials"),
+# where a supplier's invoice goes, by the supplier's category; a category that is not here is merchandise
+COST = {"": ("20.01.00", "Αγορές εμπορευμάτων", "Purchases of merchandise"),
+        "Πρώτες ύλες": ("24.01.00", "Αγορές πρώτων υλών", "Purchases of raw materials"),
         "Συσκευασία": ("24.02.00", "Αγορές υλικών συσκευασίας", "Purchases of packaging materials"),
         "Μεταφορές": ("64.00.00", "Έξοδα μεταφορών", "Transport"), "Ενέργεια": ("62.00.00", "Ηλεκτρικό ρεύμα", "Electricity"),
         "Καύσιμα": ("64.08.00", "Καύσιμα και λιπαντικά", "Fuel and lubricants"), "Συντήρηση": ("62.07.00", "Επισκευές και συντηρήσεις", "Repairs and maintenance"),
-        "Αναλύσεις": ("61.98.00", "Αμοιβές τρίτων, αναλύσεις", "Third-party fees, analyses"), "Ασφάλιστρα": ("62.05.00", "Ασφάλιστρα", "Insurance")}
+        "Ποιοτικός έλεγχος": ("61.98.00", "Αμοιβές τρίτων, ποιοτικός έλεγχος", "Third-party fees, quality control"), "Ασφάλιστρα": ("62.05.00", "Ασφάλιστρα", "Insurance")}
 RATES = (6, 13, 24)
 
 

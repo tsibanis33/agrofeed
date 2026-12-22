@@ -19,13 +19,15 @@ def _first_company_in_greek(client):
     client.cookies.clear()
 
 
-def test_feed_carries_six_per_cent_and_the_reverse_charge_follows_the_item(seeded):
-    assert {r["VATPRC"] for r in db.q("SELECT VATPRC FROM MTRL WHERE MTRGROUP = 'Έτοιμη ζωοτροφή'")} == {6.0}
-    assert db.scalar("""SELECT count(*) FROM MTRLINES l JOIN FINDOC f ON f.FINDOC = l.FINDOC JOIN TRDR t ON t.TRDR = f.TRDR
-                        WHERE f.SOSOURCE = 1351 AND t.COUNTRY = 'GR' AND l.VATPRC <> 6""") == 0
-    soy = db.one("""SELECT sum(f.NETAMNT) AS net FROM FINDOC f JOIN TRDR t ON t.TRDR = f.TRDR
-                    WHERE f.SOSOURCE = 1251 AND t.COUNTRY <> 'GR' AND f.ISCANCEL = 0""")["net"]
-    assert abs(sum(r["rc_books"] for r in vat_months()) - soy * 0.06) < 0.5
+def test_vat_sits_on_the_items_and_the_reverse_charge_follows_them(seeded):
+    rate = {r["CODE"]: r["VATPRC"] for r in db.q("SELECT CODE, VATPRC FROM MTRL")}
+    assert (rate["ΕΜ-PAS"], rate["ΔΑ-KWH"], rate["ΕΠ-DET"], rate["ΔΑ-INS"]) == (13.0, 6.0, 24.0, 0.0)
+    assert db.scalar("""SELECT count(*) FROM MTRLINES l JOIN MTRL m ON m.MTRL = l.MTRL JOIN FINDOC f ON f.FINDOC = l.FINDOC
+                        JOIN TRDR t ON t.TRDR = f.TRDR
+                        WHERE f.SOSOURCE IN (1351, 1251) AND l.VATPRC <> CASE t.COUNTRY WHEN 'GR' THEN m.VATPRC ELSE 0 END""") == 0
+    own = db.scalar("""SELECT sum(l.LINEVAL * m.VATPRC / 100) FROM MTRLINES l JOIN MTRL m ON m.MTRL = l.MTRL JOIN FINDOC f ON f.FINDOC = l.FINDOC
+                       JOIN TRDR t ON t.TRDR = f.TRDR WHERE f.SOSOURCE = 1251 AND t.COUNTRY <> 'GR' AND f.ISCANCEL = 0""")
+    assert own > 0 and abs(sum(r["rc_books"] for r in vat_months()) - own) < 0.5
 
 
 def test_an_invoice_sent_from_the_erp_counts_only_after_the_provider_became_mandatory(seeded):

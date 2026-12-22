@@ -36,7 +36,7 @@ Id = Annotated[int, PathParam(ge=0, le=MAX_ID)]
 OptionalId = Annotated[Annotated[int, Field(ge=0, le=MAX_ID)] | None, BeforeValidator(lambda v: None if v == "" else v)]
 LANG: contextvars.ContextVar[str] = contextvars.ContextVar("lang", default=settings.default_lang)
 
-API_DESCRIPTION = """The books of a feed mill reconciled with the tax authority's myDATA and with the bank, read-only.
+API_DESCRIPTION = """The books of a trading company reconciled with the tax authority's myDATA and with the bank, read-only.
 
 * **Summary**: the headline figures and the findings per area.
 * **Findings**: every difference found, with the rule, the money and the VAT at stake, and what to do.

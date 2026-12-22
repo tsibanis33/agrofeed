@@ -15,8 +15,8 @@ class Settings(BaseSettings):
     as_of: date = date(2026, 12, 15)
     start: date = date(2025, 7, 1)
     # The company shown in the header and in the data. Coined by default; set your own for a call.
-    company_name: str = "Λιβαδόρα Ζωοτροφές Α.Ε."
-    company_name_en: str = "Livadora Feeds S.A."
+    company_name: str = "Λιβαδόρα Εμπορική Α.Ε."
+    company_name_en: str = "Livadora Trading S.A."
     company_afm: str = "099812345"
     company_city: str = "Λάρισα"
     default_lang: str = "el"
