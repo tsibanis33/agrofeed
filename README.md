@@ -31,10 +31,17 @@ The menu groups the pages by daily work, books, tax and reports, with the findin
 
 - **Search everything** (`Ctrl K`): a page, a name, a tax number, a document, a MARK or an exact amount.
 - **Decide beside the list**: a finding opens in a panel; "Save and next" goes through the list. Tick several rows to assign,
-  approve or explain them together. Every decision made in a list can be undone (`U`).
+  explain or mark them fixed together. Every decision made in a list can be undone (`U`).
+- **Decisions**: waiting, approved (only for findings with an entry), fixed (shown as "found again" if the next run still finds
+  it), explained. One mistake that shows on many invoices, such as a supplier's wrong tax number, is one finding.
+- **Entries** (`/entries`): an entry for a supplier's invoice cannot be approved before the invoice is received, nor one for an
+  unknown deposit before its customer is chosen. An export takes the approved entries once; its file can be downloaded again,
+  or the export cancelled when the file never reached the ERP.
+- **Several companies**: the address names the company (`/c/2/entries`), so two tabs can work on two companies.
 - **Tables**: click a heading to sort, tick rows to add up their amounts, point at an amount to copy it. Rows can be compact.
-- **Month close** (`/month/2026-11`): what must be true before the VAT return is filed, and what is worth closing too.
-- **Keyboard**: `J`/`K` between rows, `Enter` to open, `A` approve, `E` explained, `G` then a letter for a page, `?` for the list.
+- **Month close** (`/month/2026-11`): what must be true before the VAT return is filed, and what is worth closing too. A
+  difference that has been explained no longer holds the month. The amounts are also shown under the codes of form Φ2.
+- **Keyboard**: `J`/`K` between rows, `Enter` to open, `A` approve, `D` fixed, `W` waiting, `E` explained, `G` then a letter for a page, `?` for the list.
   The shortcuts go by the place of the key, so they work with the Greek layout, and can be turned off.
 
 ## Pages
@@ -62,7 +69,7 @@ Docker: `docker build -t tally . && docker run -p 8005:8000 tally` (fresh data o
 | Sales vs myDATA | S01–S10: no MARK, amount or VAT differs, cancelled in one side only, credit note without its invoice, delivery notes not invoiced, … |
 | Purchases vs myDATA | P01–P08: expense in myDATA but not in the books (VAT not deducted), amounts differ, duplicates, wrong supplier tax ID, … |
 | Bank | B01–B07: money in with no booking (with invoice suggestions), receipt booked but not at the bank, fee kept by the payer's bank, fees not booked, returned cheque, double payment, … |
-| Compliance | C01–C03: cash at or above the limit, invalid tax ID, invalid EU VAT number. |
+| Compliance | C01–C04: cash paid or received above the limit, invalid tax ID, invalid EU VAT number. |
 | VAT | V01: the month's VAT in the books differs from myDATA. |
 
 ## Assistant (MCP)

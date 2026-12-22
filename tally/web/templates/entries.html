@@ -4,9 +4,9 @@
 {% block content %}
 <div class="page-head">
   <h1>{{ _('Entries') }}{{ info(tip('e_page')) }}</h1>
-  <div class="actions">
-    <form method="post" action="{{ prefix }}/entries/approve"><button class="btn primary" type="submit" data-tip="{{ tip('e_approve_all') }}">{{ _('Approve all') }}</button></form>
-    <a class="btn" href="{{ prefix }}/api/v1/entries.csv?lang={{ lang }}" data-tip="{{ tip('e_export') }}">Excel</a>
+  <div class="actions" data-live>
+    <form method="post" action="{{ prefix }}/entries/approve"><button class="btn" type="submit" data-tip="{{ tip('e_approve_all') }}" {% if not to_approve %}disabled{% endif %}>{{ _('Approve the ready ones') }} ({{ to_approve }})</button></form>
+    <form method="post" action="{{ prefix }}/entries/export"><button class="btn primary" type="submit" data-tip="{{ tip('e_export') }}" {% if not to_export %}disabled{% endif %}>{{ _('Export for the ERP') }} ({{ to_export }})</button></form>
   </div>
 </div>
 <div class="panel" data-live>
@@ -16,14 +16,25 @@
     <tbody>{% for e in rows %}
       <tr>
         <td>{{ e.ref_date|dt }}</td><td>{{ loc(e.kind, '') }}</td>
-        <td class="cut">{% if e.trdr %}<a href="{{ prefix }}/partner/{{ e.trdr }}">{{ e.trader }}</a>{% else %}<span class="t-error">{{ _('to be chosen') }}</span>{% endif %}</td>
+        <td class="cut">{% if e.trdr %}<a href="{{ prefix }}/partner/{{ e.trdr }}">{{ e.trader }}</a>{% elif e.wait == 'partner' %}<a class="t-error" href="{{ prefix }}/finding/{{ e.key }}">{{ _('to be chosen') }}</a>{% endif %}</td>
         {% for side in ('debit', 'credit') %}<td>{% for x in e.lines if x[side] %}<span class="about acc" tabindex="0" data-tip="{{ x.el if lang == 'el' else x.en }}&#10;{{ x[side]|money }}">{{ x.account }}</span>{% endfor %}</td>{% endfor %}
         <td class="num">{{ e.total|money }}</td>
         <td><a class="tag {{ e.severity }}" href="{{ prefix }}/finding/{{ e.key }}" data-tip="{{ rule_title(e.rule) }}&#10;{{ loc(e, 'msg') }}">{{ e.rule }}</a></td>
-        <td>{% if e.status == 'open' and e.complete %}<form method="post" action="{{ prefix }}/entries/approve"><input type="hidden" name="key" value="{{ e.key }}"><button class="link" type="submit">{{ _('Approve') }}</button></form>{% elif e.status == 'open' %}<span class="muted">{{ _('incomplete') }}</span>{% else %}<span class="sev ok">{{ status_label(e.status) }}</span>{% endif %}</td>
+        <td class="fit">{% if e.exported %}<span class="chip exported">{{ _('exported') }}</span>{% elif e.wait == 'document' %}<form method="post" action="{{ prefix }}/entries/received"><input type="hidden" name="key" value="{{ e.key }}"><span class="muted">{{ _('document missing') }}</span> · <button class="link" type="submit" data-tip="{{ tip('e_received') }}">{{ _('I have it') }}</button></form>{% elif e.wait %}<span class="muted">{{ _('incomplete') }}</span>{% elif e.status in ('open', 'waiting') %}<form method="post" action="{{ prefix }}/entries/approve"><input type="hidden" name="key" value="{{ e.key }}"><button class="link" type="submit">{{ _('Approve') }}</button></form>{% else %}<span class="chip {{ e.status }}">{{ status_label(e.status) }}</span>{% endif %}</td>
       </tr>
     {% endfor %}</tbody>
   </table></div>
   {% else %}<div class="empty">{{ _('Nothing found here.') }}</div>{% endif %}
 </div>
+{% if exports %}
+<div class="panel" id="exports">
+  <div class="panel-head"><h2>{{ term(_('Exports'), 'e_exports') }}</h2></div>
+  <div class="table-wrap" tabindex="0"><table class="grid">
+    <thead><tr>{{ th(_('Date'), 'e_ex_date') }}{{ th(_('Entries'), 'e_ex_n', true) }}{{ th(_('Amount'), 'e_ex_total', true) }}{{ th(_('File'), 'e_ex_file') }}{{ th(_('Cancel'), 'e_ex_cancel') }}</tr></thead>
+    <tbody>{% for x in exports %}<tr {% if x.id == made %}class="is-new"{% endif %}><td>{{ x.date|dt }} {{ x.time }}</td><td class="num">{{ x.entries }}</td><td class="num">{{ x.total|money }}</td>
+      <td><a href="{{ prefix }}/api/v1/entries.csv?lang={{ lang }}&amp;batch={{ x.id }}" {% if x.id == made %}data-download{% endif %}>Excel</a></td>
+      <td><form method="post" action="{{ prefix }}/entries/cancel-export" data-confirm="{{ _('Cancel this export only if its file did not go into the ERP. Its entries will be exported again. Cancel it?') }}"><input type="hidden" name="batch" value="{{ x.id }}"><button class="link" type="submit">{{ _('Cancel the export') }}</button></form></td></tr>{% endfor %}</tbody>
+  </table></div>
+</div>
+{% endif %}
 {% endblock %}

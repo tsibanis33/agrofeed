@@ -53,7 +53,8 @@ def test_the_rows_of_a_month_add_up_to_its_vat_difference(seeded):
         m = work.month_file(v["month"])
         assert abs(sum(r["effect"] for r in m["rows"]) - v["diff"]) < 0.02, v["month"]
         assert abs(sum(r["effect"] for r in m["rc_rows"]) - v["rc_diff"]) < 0.02, v["month"]
-        assert m["ready"] == (abs(v["diff"]) <= 1 and abs(v["rc_diff"]) <= 1 and not m["blocking"])
+        assert (m["left"], m["rc_left"]) == (v["diff"], v["rc_diff"])  # nothing explained yet
+        assert m["ready"] == (abs(m["left"]) <= 1 and abs(m["rc_left"]) <= 1 and not m["blocking"])
     assert any(work.month_file(v["month"])["ready"] for v in months)  # the quiet months of the year before
 
 
@@ -100,13 +101,14 @@ def test_every_entry_balances_and_only_approved_ones_are_exported(seeded, client
     assert len(client.get("/api/v1/entries.csv").text.splitlines()) == 1
     assert client.post("/entries/approve").status_code == 303
     es = work.entries()
-    assert all(e["status"] == "approved" for e in es if e["complete"]) and any(not e["complete"] and e["status"] == "open" for e in es)
+    assert {e["key"] for e in es if e["status"] == "approved"} == {e["key"] for e in es if not e["wait"]}
+    assert {e["wait"] for e in es} == {None, "partner", "document"}
     rows = list(csv.DictReader(io.StringIO(client.get("/api/v1/entries.csv").text.lstrip("\ufeff")), delimiter=";"))
-    assert {r["entry"] for r in rows} == {e["key"] for e in es if e["complete"]}
+    assert {r["entry"] for r in rows} == {e["key"] for e in es if not e["wait"]}
     total = lambda k: sum(float(r[k].replace(",", ".") or 0) for r in rows)  # noqa: E731
     assert abs(total("debit") - total("credit")) < 0.005 and "—" not in {r["account"] for r in rows}
     body = client.get("/entries").text.split("<tbody>")[1]
-    assert body.count("Εγκρίθηκε") == len(rows and {r["entry"] for r in rows}) and "ελλιπής" in body
+    assert body.count("Εγκρίθηκε") == len(rows and {r["entry"] for r in rows}) and "ελλιπής" in body and "λείπει το παραστατικό" in body
     with db.write() as c:
         c.exec_driver_sql("DELETE FROM finding_state")
 
@@ -194,8 +196,8 @@ def test_several_decisions_and_back(client):
     keys = [f["key"] for f in fs]
     r = client.post("/findings/decide", json={"items": [{"key": keys[0], "note": "κρατήστε το"}]})
     assert r.status_code == 200
-    r = client.post("/findings/decide", json={"items": [{"key": k, "status": "approved"} for k in keys]}).json()
-    assert [a["status"] for a in r["after"]] == ["approved"] * 2
+    r = client.post("/findings/decide", json={"items": [{"key": k, "status": "fixed"} for k in keys]}).json()
+    assert [a["status"] for a in r["after"]] == ["fixed"] * 2
     assert views.findings(key=keys[0])[0]["note"] == "κρατήστε το"  # what is not sent stays
     client.post("/findings/decide", json={"items": r["before"]})
     assert [views.findings(key=k)[0]["status"] for k in keys] == ["open"] * 2
@@ -204,7 +206,7 @@ def test_several_decisions_and_back(client):
 
 def test_a_wrong_key_changes_nothing(client):
     k = views.findings(rule="S01")[0]["key"]
-    r = client.post("/findings/decide", json={"items": [{"key": k, "status": "approved"}, {"key": "S01-nope", "status": "approved"}]})
+    r = client.post("/findings/decide", json={"items": [{"key": k, "status": "fixed"}, {"key": "S01-nope", "status": "fixed"}]})
     assert r.status_code == 404 and views.findings(key=k)[0]["status"] == "open"
 
 

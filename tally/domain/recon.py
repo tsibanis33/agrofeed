@@ -29,6 +29,13 @@ def eur(v: float, lang: str = "el") -> str:
     return ("-" if v < 0 else "") + "€" + s
 
 
+def vat_words(v: float, lang: str = "el") -> str:
+    """A month's VAT the way the return says it: an amount to pay, or a credit; never a negative payable."""
+    if v < 0:
+        return f"πιστωτικό υπόλοιπο {eur(-v)}" if lang == "el" else f"a credit of {eur(-v, 'en')}"
+    return f"προς απόδοση {eur(v)}" if lang == "el" else f"{eur(v, 'en')} payable"
+
+
 def d_(v) -> date:
     return v if isinstance(v, date) else date.fromisoformat(str(v)[:10])
 
@@ -68,7 +75,7 @@ class Out:
         self.keys.add(key)
         self.findings.append(dict(key=key, area=r.area, rule=rule, severity=r.severity, ref_date=ref_date, trdr=trdr, findoc=findoc,
                                   mydata_id=mydata_id, bank_txn_id=bank_txn_id, amount=None if amount is None else round(amount, 2),
-                                  vat_at_risk=round(vat or 0.0, 2), msg_el=el, msg_en=en, action_el=r.action_el, action_en=r.action_en))
+                                  vat_at_risk=round(vat or 0.0, 2), msg_el=el, msg_en=en, action_el=r.action_el, action_en=r.action_en, cause=None))
 
 
 def stamp() -> str:
@@ -99,22 +106,26 @@ def _run(c) -> dict:
     _bank(out, docs, trdr, as_of)
     _compliance(out, docs, trdr)
     _vat(out, docs, md, as_of)
+    _by_cause(out, md, trdr)
 
     for t in ("finding", "bank_match", "mydata_match"):
         c.execute(text(f"DELETE FROM {t}"))
     if out.findings:
         cols = list(out.findings[0].keys())
         c.execute(text(f"INSERT INTO finding ({', '.join(cols)}) VALUES ({', '.join(':' + k for k in cols)})"), out.findings)
+        # somebody said it was fixed and it is still here: the lists say so, the decision itself is theirs to change
+        c.execute(text("UPDATE finding_state SET again = 1 WHERE status = 'fixed' AND key IN (SELECT key FROM finding)"))
     if out.mm:
         c.execute(text("INSERT INTO mydata_match (findoc, mydata_id, how) VALUES (:findoc, :mydata_id, :how)"), out.mm)
     if out.bm:
         c.execute(text("INSERT INTO bank_match (bank_txn_id, findoc, how, diff, score) VALUES (:bank_txn_id, :findoc, :how, :diff, :score)"),
                   out.bm)
+    shown = sum(1 for f in out.findings if not f["cause"])
     matched_bank = len({b["bank_txn_id"] for b in out.bm})
     c.execute(text("INSERT INTO run_log (started, finished, findings, matched_bank, matched_mydata) VALUES (:s, :f, :n, :b, :m)"),
-              dict(s=started, f=stamp(), n=len(out.findings), b=matched_bank, m=len(out.mm)))
+              dict(s=started, f=stamp(), n=shown, b=matched_bank, m=len(out.mm)))
     v = verify()
-    return {"findings": len(out.findings), "matched_bank": matched_bank, "matched_mydata": len(out.mm), **v}
+    return {"findings": shown, "matched_bank": matched_bank, "matched_mydata": len(out.mm), **v}
 
 
 def verify() -> dict:
@@ -632,10 +643,10 @@ def _subset(invs: list[dict], amount: float) -> list[dict] | None:
 # ---- compliance ------------------------------------------------------------------------------------------------------
 def _compliance(out: Out, docs, trdr) -> None:
     for d in docs:
-        if d["SOSOURCE"] in (1381, 1281) and d["PAYMODE"] == "Μετρητά" and d["SUMAMNT"] >= settings.cash_limit and not d["ISCANCEL"]:
+        if d["SOSOURCE"] in (1381, 1281) and d["PAYMODE"] == "Μετρητά" and d["SUMAMNT"] > settings.cash_limit and not d["ISCANCEL"]:
             name = trdr[d["TRDR"]]["NAME"]
             kind_el, kind_en = ("είσπραξη από", "receipt from") if d["SOSOURCE"] == 1381 else ("πληρωμή σε", "payment to")
-            out.f("C01", f"{d['FINCODE']} της {d['TRNDATE']:%d/%m/%Y}: {kind_el} {name} {eur(d['SUMAMNT'])} σε μετρητά.",
+            out.f("C04" if d["SOSOURCE"] == 1381 else "C01", f"{d['FINCODE']} της {d['TRNDATE']:%d/%m/%Y}: {kind_el} {name} {eur(d['SUMAMNT'])} σε μετρητά.",
                   f"{d['FINCODE']} of {d['TRNDATE']:%d/%m/%Y}: {kind_en} {name} {eur(d['SUMAMNT'], 'en')} in cash.",
                   ref_date=d["TRNDATE"], trdr=d["TRDR"], findoc=d["FINDOC"], amount=d["SUMAMNT"])
     for t in trdr.values():
@@ -646,6 +657,28 @@ def _compliance(out: Out, docs, trdr) -> None:
         if t["COUNTRY"] in EU and t["SODTYPE"] == 13 and not VIES.match((t["AFM"] or "").upper()):
             out.f("C03", f"Πελάτης {t['CODE']} {t['NAME']} ({t['COUNTRY']}): ΑΦΜ ΕΕ «{t['AFM']}» δεν έχει έγκυρη μορφή.",
                   f"Customer {t['CODE']} {t['NAME']} ({t['COUNTRY']}): EU VAT number \"{t['AFM']}\" has no valid form.", trdr=t["TRDR"])
+
+
+def _by_cause(out: Out, md, trdr) -> None:
+    """One wrong tax number on a supplier's record is one mistake to correct, however many invoices show it."""
+    issuer = {m["id"]: m["issuer_afm"] for m in md}
+    groups = defaultdict(list)
+    for f in out.findings:
+        if f["rule"] == "P08":
+            groups[(f["trdr"], issuer[f["mydata_id"]])].append(f)
+    invalid = {f["trdr"]: f for f in out.findings if f["rule"] == "C02"}
+    for (tid, afm), fs in groups.items():
+        t, n = trdr[tid], len(fs)
+        bad = invalid.get(tid)
+        last = max(fs, key=lambda f: f["ref_date"])
+        out.f("P08", f"{t['NAME']}: στο ERP ο ΑΦΜ είναι {t['AFM']}{' (δεν περνά τον έλεγχο ψηφίου)' if bad else ''}, ο προμηθευτής διαβιβάζει με {afm}. "
+                     f"Μία διόρθωση στην καρτέλα του· {'εμφανίζεται σε 1 παραστατικό' if n == 1 else f'εμφανίζεται σε {n} παραστατικά'}.",
+              f"{t['NAME']}: the ERP has tax number {t['AFM']}{' (fails the check digit)' if bad else ''}; the supplier transmits as {afm}. "
+              f"One correction on its record; it shows on {n} document{'' if n == 1 else 's'}.",
+              ref_date=last["ref_date"], trdr=tid, amount=sum(f["amount"] or 0 for f in fs))
+        root = out.findings[-1]
+        for f in fs + ([bad] if bad else []):
+            f["cause"] = root["key"]
 
 
 # ---- VAT -------------------------------------------------------------------------------------------------------------
@@ -700,8 +733,8 @@ def _vat(out: Out, docs, md, as_of: date) -> None:
             continue
         if abs(r["diff"]) > 1 or abs(r["rc_diff"]) > 1:
             y, m = map(int, r["month"].split("-"))
-            out.f("V01", f"{m:02d}/{y}: ΦΠΑ προς απόδοση {eur(r['payable_books'])} κατά τα βιβλία, {eur(r['payable_md'])} κατά το myDATA (διαφορά {eur(r['diff'])})."
+            out.f("V01", f"{m:02d}/{y}: ΦΠΑ {vat_words(r['payable_books'])} κατά τα βιβλία, {vat_words(r['payable_md'])} κατά το myDATA (διαφορά {eur(r['diff'])})."
                          + (f" Αυτοπαράδοση: διαφορά {eur(r['rc_diff'])}." if abs(r["rc_diff"]) > 1 else ""),
-                  f"{m:02d}/{y}: VAT payable {eur(r['payable_books'], 'en')} per the books, {eur(r['payable_md'], 'en')} per myDATA (difference {eur(r['diff'], 'en')})."
+                  f"{m:02d}/{y}: VAT: {vat_words(r['payable_books'], 'en')} per the books, {vat_words(r['payable_md'], 'en')} per myDATA (difference {eur(r['diff'], 'en')})."
                   + (f" Reverse charge: difference {eur(r['rc_diff'], 'en')}." if abs(r["rc_diff"]) > 1 else ""),
                   ref_date=date(y, m, 1), amount=r["diff"], vat=abs(r["diff"]) + abs(r["rc_diff"]))

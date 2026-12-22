@@ -35,7 +35,7 @@ class Settings(BaseSettings):
     bank_date_window_days: int = 7
     amount_tolerance: float = 0.01
     fee_withheld_max: float = 30.0  # a receipt short by up to this much is "the bank kept a fee"
-    cash_limit: float = 500.0  # payments at or above this must go through a bank
+    cash_limit: float = 500.0  # payments above this must go through a bank
 
     # overview: time by hand vs automated (minutes) at this company's volume; replace with your own figures
     minutes_bank_line: float = 3.0  # find the ERP receipt or payment for one bank line and tick it

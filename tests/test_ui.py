@@ -165,12 +165,12 @@ def _open_count(page) -> int:
 
 def test_decide_beside_the_list_and_undo(page):
     page.goto("/findings")
-    width = page.evaluate("[...document.querySelectorAll('thead th')].map(t => t.offsetWidth)")
+    width = page.evaluate("[...document.querySelectorAll('main thead th')].map(t => t.offsetWidth)")
     page.locator(".row-main").first.click()
     page.locator("#drawer form").wait_for()
-    page.keyboard.press("a")
-    page.locator(".chip.approved").first.wait_for()
-    assert page.evaluate("[...document.querySelectorAll('thead th')].map(t => t.offsetWidth)") == width  # the table holds still
+    page.keyboard.press("d")
+    page.locator(".chip.fixed").first.wait_for()
+    assert page.evaluate("[...document.querySelectorAll('main thead th')].map(t => t.offsetWidth)") == width  # the table holds still
     page.click("#toast button")
     page.locator(".chip").first.wait_for(state="detached")
     page.goto("/findings?rule=S01")
@@ -199,8 +199,8 @@ def test_several_findings_at_once(page):
     page.locator("tbody .pick input").nth(2).click(modifiers=["Shift"])
     assert page.locator("#sel-n").inner_text().startswith("3 ")
     page.fill("#sel-act input", "Μαρία")
-    page.click("#sel-act button[value=approved]")
-    page.locator(".chip.approved").nth(2).wait_for()
+    page.click("#sel-act button[value=waiting]")
+    page.locator(".chip.waiting").nth(2).wait_for()
     assert page.locator(".st .who").all_inner_texts()[:3] == ["Μαρία"] * 3 and _open_count(page) == before - 3
     page.keyboard.press("u")
     page.locator(".chip").first.wait_for(state="detached")
@@ -254,5 +254,55 @@ def test_the_menu_opens_on_a_phone(page):
     page.goto("/")
     assert not page.locator("#side").is_visible()
     page.click("#menu")
-    page.click("#side a[href='/bank']")
+    page.click("#side a[href$='/bank']")
     page.wait_for_url("**/bank")
+
+
+def test_two_companies_in_two_tabs(page):
+    page.goto("/entries")
+    assert page.url.endswith("/c/1/entries")  # a bare address takes the company's own at once
+    other = page.context.new_page()
+    other.goto("/c/2/")
+    names = [p.locator("#side .client span").inner_text() for p in (page, other)]
+    page.click("text=Έγκριση των έτοιμων")
+    page.locator(".chip.approved").first.wait_for()
+    assert "/c/1/" in page.url and page.locator("#side .client span").inner_text() == names[0] != names[1]
+    other.goto("/c/2/entries")
+    assert other.locator(".chip.approved").count() == 0
+
+
+def test_export_brings_the_file_once_and_can_be_cancelled(page):
+    page.goto("/c/2/entries")
+    page.click("text=Έγκριση των έτοιμων")
+    with page.expect_download() as d:
+        page.click("text=Εξαγωγή για το ERP")
+    assert len(d.value.path().read_text(encoding="utf-8-sig").splitlines()) > 2
+    page.locator("#exports").wait_for()
+    assert "made=" not in page.url and page.locator(".chip.exported").count() > 0
+    assert page.locator("button", has_text="Εξαγωγή για το ERP").is_disabled()
+    page.on("dialog", lambda x: x.accept())
+    page.click("text=Ακύρωση εξαγωγής")
+    page.locator("#exports").wait_for(state="detached")
+    assert page.locator("button", has_text="Εξαγωγή για το ERP").is_enabled() and page.errors == []
+
+
+def test_choose_the_customer_and_record_the_invoice_beside_the_list(page):
+    page.goto("/c/2/entries")
+    page.click("a:text-is('να οριστεί')")
+    page.locator("#drawer select[name=partner]").select_option(index=3)
+    page.locator("#drawer .seg label", has_text="Εγκρίθηκε").click()
+    page.click("#drawer button[value=stay]")
+    page.locator(".chip.approved").first.wait_for()
+    page.locator("a:text-is('να οριστεί')").wait_for(state="detached")
+    page.keyboard.press("Escape")
+    page.goto("/c/2/findings?rule=P01")
+    page.locator(".row-main").first.click()
+    page.locator("#drawer form").wait_for()
+    page.keyboard.press("a")  # refused, with the reason
+    page.locator("#toast", has_text="παραληφθεί").wait_for()
+    assert page.locator("tr .chip").count() == 0
+    page.locator("#drawer input[type=checkbox][name=received]").check()
+    page.locator("#drawer .seg label", has_text="Εγκρίθηκε").click()
+    page.click("#drawer button[value=stay]")
+    page.locator("tr .chip.approved").wait_for()
+    assert page.errors == []

@@ -1,10 +1,12 @@
 """The work that follows a finding: what people decided about it, the month's file for the VAT return, the suppliers to
 write to, the entries to pass in the ERP, the delivery notes, a supplier's statement against the books, and the
-accounting office's view over all its companies. Reads through `views`; the only table it writes is finding_state."""
+accounting office's view over all its companies. Reads through `views`; the only tables it writes are finding_state and
+export_batch."""
 from __future__ import annotations
 
 import csv
 import io
+import json
 import re
 from collections import defaultdict
 from datetime import date, timedelta
@@ -12,21 +14,63 @@ from datetime import date, timedelta
 from .. import db
 from ..config import settings
 from . import views
-from .recon import d_, digits, own_vat, stamp, vat_months
+from .recon import EU, d_, digits, own_vat, stamp, vat_months
 from .rules import RULES, owner
 
-STATUSES = {"open": ("Ανοιχτό", "Open"), "approved": ("Εγκρίθηκε", "Approved"), "explained": ("Εξηγήθηκε", "Explained")}
+STATUSES = {"open": ("Ανοιχτό", "Open"), "waiting": ("Σε αναμονή", "Waiting"), "approved": ("Εγκρίθηκε", "Approved"),
+            "fixed": ("Διορθώθηκε", "Fixed"), "explained": ("Εξηγήθηκε", "Explained")}
+UNDECIDED = ("open", "waiting")
 
 
 # ---- what people decided -----------------------------------------------------------------------------------------------
-def set_state(key: str, status: str, assignee: str | None, note: str | None) -> None:
+class Refused(ValueError):
+    """A decision that cannot stand yet, with the reason for the person who made it."""
+
+    def __init__(self, key: str, why: tuple[str, str]):
+        super().__init__(key)
+        self.key, self.why = key, why
+
+
+WHY = {"none": ("Δεν υπάρχει εγγραφή για έγκριση. Επιλέξτε «Διορθώθηκε» ή «Εξηγήθηκε».", "There is no entry to approve. Choose Fixed or Explained."),
+       "partner": ("Επιλέξτε πρώτα τον συναλλασσόμενο της εγγραφής.", "Choose the entry's customer or supplier first."),
+       "document": ("Το παραστατικό δεν έχει παραληφθεί. Σημειώστε την παραλαβή του πριν από την έγκριση.",
+                    "The document has not been received. Record its receipt before approving."),
+       "exported": ("Η εγγραφή έχει ήδη εξαχθεί. Για να αλλάξει, ακυρώστε πρώτα την εξαγωγή.",
+                    "The entry has already been exported. To change it, cancel the export first."),
+       "trader": ("Ο συναλλασσόμενος δεν ταιριάζει σε αυτή την εγγραφή.", "This customer or supplier does not fit the entry.")}
+PARTNER_OF = {"B01": 13, "B07": 12}  # entries whose customer or supplier a person may choose
+DOCUMENT_OF = ("P01", "P07")  # entries that stand on a document the supplier has yet to send
+
+
+def set_state(key: str, status: str, assignee: str | None, note: str | None, partner: int | None = None, received: bool | None = None) -> None:
+    """Records a decision. `partner` (0 for none) and `received` stay as they are when not given. An approval that cannot be
+    posted is refused, and so is a change to what an exported entry says."""
     status = status if status in STATUSES else "open"
     with db.write() as c:
+        f = next(iter(views.findings(key=key)), None)
+        if not f:
+            raise KeyError(key)
+        key = f["cause"] or key
+        new_partner = f["partner"] if partner is None else partner or None
+        if new_partner == f["suggested"]:
+            new_partner = None
+        new_received = bool(f["received"]) if received is None else bool(received)
+        if f["exported"] and (new_partner, new_received) != (f["partner"], bool(f["received"])):
+            raise Refused(key, WHY["exported"])
+        if new_partner and new_partner != f["partner"] and db.scalar("SELECT SODTYPE FROM TRDR WHERE TRDR = :t", t=new_partner) != PARTNER_OF.get(f["rule"], -1):
+            raise Refused(key, WHY["trader"])
         c.exec_driver_sql("DELETE FROM finding_state WHERE key = ?", (key,))
-        if status != "open" or (assignee or "").strip() or (note or "").strip():
-            c.exec_driver_sql("INSERT INTO finding_state (key, status, assignee, note, updated) VALUES (?, ?, ?, ?, ?)",
-                              (key, status, (assignee or "").strip()[:60] or None, (note or "").strip()[:1000] or None,
-                               stamp().replace("T", " ")[:16]))
+        assignee, note = (assignee or "").strip()[:60] or None, (note or "").strip()[:1000] or None
+        if status != "open" or assignee or note or new_partner or new_received or f["exported"]:
+            c.exec_driver_sql("INSERT INTO finding_state (key, status, assignee, note, updated, partner, received, exported, again) "
+                              "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                              (key, status, assignee, note, stamp().replace("T", " ")[:16], new_partner, int(new_received) or None, f["exported"],
+                               f["again"] or None if status == f["status"] else None))
+        if status == "approved" and not f["exported"]:
+            e = next(iter(entries(key=key)), None)
+            why = "none" if not e else e["wait"]
+            if why and (e or f["status"] != "approved"):
+                raise Refused(key, WHY[why])
 
 
 def change_states(items: list[dict]) -> list[dict]:
@@ -38,10 +82,10 @@ def change_states(items: list[dict]) -> list[dict]:
             f = next(iter(views.findings(key=it["key"])), None)
             if not f:
                 raise KeyError(it["key"])
-            old = {k: f[k] or "" for k in ("status", "assignee", "note")}
+            old = {k: f[k] or "" for k in ("status", "assignee", "note")} | {"partner": f["partner"] or 0, "received": bool(f["received"])}
             before.append(dict(old, key=it["key"]))
             new = old | {k: it[k] for k in old if it.get(k) is not None}
-            set_state(it["key"], new["status"], new["assignee"], new["note"])
+            set_state(it["key"], **new)
     return before
 
 
@@ -52,7 +96,7 @@ def assignees() -> list[str]:
 def open_counts() -> dict[str, int]:
     """What still waits for somebody: the numbers next to the menu."""
     return {"findings": len(views.findings(status="open")),
-            "entries": sum(1 for e in entries() if e["complete"] and e["status"] == "open")}
+            "entries": sum(1 for e in entries() if e["ready"] and e["status"] in UNDECIDED)}
 
 
 # ---- the month ---------------------------------------------------------------------------------------------------------
@@ -76,11 +120,20 @@ def explain(month: str) -> list[dict]:
                           (SELECT mm.mydata_id FROM mydata_match mm WHERE mm.findoc = f.FINDOC) AS mydata_id
                    FROM FINDOC f LEFT JOIN TRDR t ON t.TRDR = f.TRDR WHERE f.SOSOURCE IN (1351, 1251)""")
     by_afm = {t["AFM"]: t for t in db.q("SELECT TRDR, NAME, AFM FROM TRDR")}
-    rules = defaultdict(set)
-    for f in db.q("SELECT rule, findoc, mydata_id FROM finding WHERE area IN ('sales', 'purchases', 'delivery')"):
+    rules, about = defaultdict(set), defaultdict(list)
+    for f in db.q("""SELECT f.key, f.rule, f.findoc, f.mydata_id, f.vat_at_risk, coalesce(s.status, 'open') AS status
+                     FROM finding f LEFT JOIN finding_state s ON s.key = coalesce(f.cause, f.key)
+                     WHERE f.area IN ('sales', 'purchases', 'delivery')"""):
         for k in ("findoc", "mydata_id"):
             if f[k]:
                 rules[(k, f[k])].add(f["rule"])
+                about[(k, f[k])].append(f)
+
+    def explained(findoc, mydata_id) -> bool:
+        """Somebody explained the findings that carry the VAT of this document (all of them, when none does)."""
+        fs = about.get(("findoc", findoc), []) + about.get(("mydata_id", mydata_id), [])
+        fs = [f for f in fs if f["vat_at_risk"]] or fs
+        return bool(fs) and all(f["status"] == "explained" for f in fs)
 
     def books(d) -> tuple[str, float]:
         side = "out" if d["SOSOURCE"] == 1351 else "rc" if d["COUNTRY"] != "GR" else "in"
@@ -107,6 +160,7 @@ def explain(month: str) -> list[dict]:
         rs = rules[("findoc", d["FINDOC"])] | (rules[("mydata_id", m["id"])] if m else set())
         rows.append(dict(side=side, findoc=d["FINDOC"], code=d["FINCODE"], trdr=d["TRDR"], trader=d["trader"], date=d["TRNDATE"],
                          books=round(b, 2), mydata=round(v, 2), rules=sorted(rs), mark=m["mark"] if m else None,
+                         explained=explained(d["FINDOC"], m["id"] if m else None),
                          other_month=bool(m) and str(m["issue_date"])[:7] != str(d["TRNDATE"])[:7]))
     for m in md.values():
         side, v = mydata(m)
@@ -116,12 +170,64 @@ def explain(month: str) -> list[dict]:
         rows.append(dict(side=side, findoc=None, code=f"{m['series']} {m['aa']}", trdr=who.get("TRDR"),
                          trader=who.get("NAME") or (m["counter_name"] if m["direction"] == "income" else m["issuer_name"]),
                          date=m["issue_date"], books=0.0, mydata=round(v, 2), rules=sorted(rules[("mydata_id", m["id"])]),
-                         mark=m["mark"], other_month=False))
+                         mark=m["mark"], other_month=False, explained=explained(None, m["id"])))
     for r in rows:
         # what the row does to the VAT payable (books less myDATA); the reverse charge has its own total
         r["effect"] = round((r["books"] - r["mydata"]) * (-1 if r["side"] == "in" else 1), 2)
         r["owner"] = owner(r["rules"][0]) if r["rules"] else "us"
     return sorted(rows, key=lambda r: -abs(r["effect"]))
+
+
+def unexplained(month: str, rows: list[dict] | None = None) -> tuple[float, float]:
+    """What is left of the month's VAT difference, and of the reverse charge, once the explained documents are set aside.
+    Explaining the month's own finding (V01) accepts the whole difference."""
+    if db.scalar("SELECT status FROM finding_state WHERE key = :k", k=f"V01-{month.replace('-', '')}") == "explained":
+        return 0.0, 0.0
+    left = [r for r in (explain(month) if rows is None else rows) if not r["explained"]]
+    return (round(sum(r["effect"] for r in left if r["side"] != "rc"), 2), round(sum(r["effect"] for r in left if r["side"] == "rc"), 2))
+
+
+# ---- the VAT return form ---------------------------------------------------------------------------------------------------
+OUTPUT_CODES = {13.0: ("301", "331"), 6.0: ("302", "332"), 24.0: ("303", "333")}  # form 050 ΦΠΑ, 2024 edition, mainland rates
+
+
+def vat_forms() -> dict[str, dict]:
+    """The amounts of the periodic return (Φ2) per month, by the code of the form, from the books. Intra-EU purchases count on
+    both sides. The credit carried over starts at zero in the first month of the data."""
+    lines = db.q("""SELECT strftime('%Y-%m', f.TRNDATE) AS month, f.FINDOC, f.SOSOURCE, f.FPRMS, t.COUNTRY, l.VATPRC, i.VATPRC AS item_rate,
+                           round(sum(l.LINEVAL), 2) AS net, round(sum(l.VATAMNT), 2) AS vat, round(sum(l.LINEVAL * i.VATPRC / 100), 2) AS own
+                    FROM FINDOC f JOIN MTRLINES l ON l.FINDOC = f.FINDOC JOIN MTRL i ON i.MTRL = l.MTRL JOIN TRDR t ON t.TRDR = f.TRDR
+                    WHERE f.SOSOURCE IN (1351, 1251) AND f.ISCANCEL = 0 GROUP BY f.FINDOC, l.VATPRC, i.VATPRC ORDER BY 1""")
+    out: dict[str, dict] = {}
+    for r in lines:
+        c = out.setdefault(r["month"], defaultdict(float))
+        sign = -1 if r["FPRMS"] in ("ΠΤΕ", "ΠΙΣ") else 1
+        net, vat, home = sign * r["net"], sign * r["vat"], r["COUNTRY"] == "GR"
+        if r["SOSOURCE"] == 1351 and not home:
+            c["342" if r["COUNTRY"] in EU else "348"] += net
+        elif r["SOSOURCE"] == 1351 and r["VATPRC"]:
+            base, tax = OUTPUT_CODES[r["VATPRC"]]
+            c[base] += net
+            c[tax] += vat
+        elif r["SOSOURCE"] == 1251 and not home:
+            base, tax = OUTPUT_CODES[r["item_rate"]]
+            for code, v in ((base, net), (tax, sign * r["own"]), ("364", net), ("384", sign * r["own"])):
+                c[code] += v
+        elif r["SOSOURCE"] == 1251 and r["VATPRC"]:
+            c["361"] += net
+            c["381"] += vat
+    credit = 0.0
+    for month in sorted(out):
+        c = defaultdict(float, {k: round(v, 2) for k, v in out[month].items()})
+        c["307"], c["337"] = (round(sum(c[x[i]] for x in OUTPUT_CODES.values()), 2) for i in (0, 1))
+        c["367"], c["387"] = round(c["361"] + c["364"], 2), round(c["381"] + c["384"], 2)
+        c["430"] = c["387"]
+        balance = round(c["337"] - c["430"], 2)
+        c["470"], c["480"], c["401"] = max(0.0, -balance), max(0.0, balance), credit
+        c["511"] = round(max(0.0, balance - credit), 2)
+        c["502"] = credit = round(max(0.0, credit - balance), 2)
+        out[month] = c
+    return out
 
 
 def month_file(month: str) -> dict:
@@ -132,26 +238,28 @@ def month_file(month: str) -> dict:
     fs = views.findings(month=month)
     blocking = [f for f in fs if f["area"] in ("sales", "purchases", "delivery") and f["severity"] != "low" and f["status"] != "explained"]
     deadline = vat_deadline(month)
-    return dict(month=month, vat=v, rows=[r for r in rows if r["side"] != "rc"], rc_rows=[r for r in rows if r["side"] == "rc"],
+    left, rc_left = unexplained(month, rows)
+    forms = vat_forms()
+    return dict(month=month, vat=v, left=left, rc_left=rc_left, form=forms.get(month), form_from=min(forms, default=month), rows=[r for r in rows if r["side"] != "rc"], rc_rows=[r for r in rows if r["side"] == "rc"],
                 findings=fs, blocking=blocking, deadline=deadline, days_left=(deadline - views.as_of()).days,
-                ready=abs(v["diff"]) <= 1 and abs(v["rc_diff"]) <= 1 and not blocking,
-                closed=sum(1 for f in fs if f["status"] != "open"), steps=_close_steps(month, v, fs, blocking))
+                ready=abs(left) <= 1 and abs(rc_left) <= 1 and not blocking,
+                closed=sum(1 for f in fs if f["status"] not in UNDECIDED), steps=_close_steps(month, left, rc_left, fs, blocking))
 
 
-def _close_steps(month: str, v: dict, fs: list[dict], blocking: list[dict]) -> list[dict]:
+def _close_steps(month: str, left: float, rc_left: float, fs: list[dict], blocking: list[dict]) -> list[dict]:
     """The month's checklist. The steps marked `must` are exactly the conditions of `ready`; the others are worth closing
     but do not change the VAT return."""
     def count(area):
         return sum(1 for f in blocking if f["area"] == area)
 
     def waiting(*areas):
-        return sum(1 for f in fs if f["area"] in areas and f["status"] == "open")
+        return sum(1 for f in fs if f["area"] in areas and f["status"] in UNDECIDED)
 
     keys = {f["key"] for f in fs}
-    to_approve = sum(1 for e in entries() if e["key"] in keys and e["complete"] and e["status"] == "open")
+    to_approve = sum(1 for e in entries() if e["key"] in keys and not e["exported"] and e["status"] in UNDECIDED)
     steps = [dict(key=a, left=count(a), must=True, link=f"/findings?area={a}&month={month}") for a in ("sales", "purchases", "delivery")]
-    steps += [dict(key="vat", amount=v["diff"], left=int(abs(v["diff"]) > 1), must=True, link="#difference"),
-              dict(key="rc", amount=v["rc_diff"], left=int(abs(v["rc_diff"]) > 1), must=True, link="#reverse-charge"),
+    steps += [dict(key="vat", amount=left, left=int(abs(left) > 1), must=True, link="#difference"),
+              dict(key="rc", amount=rc_left, left=int(abs(rc_left) > 1), must=True, link="#reverse-charge"),
               dict(key="entries", left=to_approve, must=False, link="/entries"),
               dict(key="bank", left=waiting("bank"), must=False, link=f"/findings?area=bank&month={month}"),
               dict(key="compliance", left=waiting("compliance"), must=False, link=f"/findings?area=compliance&month={month}")]
@@ -171,7 +279,7 @@ def chase() -> list[dict]:
     groups: dict[int, dict] = {}
     for f in views.findings(rules=CHASE):
         t = sup.get(f["trdr"])
-        if not t:
+        if not t or f["status"] in ("fixed", "explained") or (f["rule"] in DOCUMENT_OF and f["received"]):
             continue
         g = groups.setdefault(t["TRDR"], dict(trdr=t["TRDR"], name=t["NAME"], email=t["EMAIL"], afm=t["AFM"], items=[], deadline=None, vat=0.0))
         d, m = doc.get(f["findoc"]), md.get(f["mydata_id"])
@@ -187,11 +295,23 @@ def chase() -> list[dict]:
     for g in groups.values():
         g["days_left"] = (g["deadline"] - views.as_of()).days if g["deadline"] else None
         g["rules"] = sorted({i["rule"] for i in g["items"]})
+        g["ask_by"], g["late"] = _ask_by(g)
         g["vat"] = round(g["vat"], 2)
         for lang in ("el", "en"):
             g[f"subject_{lang}"], g[f"body_{lang}"] = _letter(g, co, lang)
         out.append(g)
     return sorted(out, key=lambda g: (g["days_left"] if g["days_left"] is not None else 999, -g["vat"]))
+
+
+def _ask_by(g: dict) -> tuple[date, bool]:
+    """The date to ask for, always ahead of today: three days before the next return these documents go into, or a week from
+    now when that is too near or gone. And whether some of them belong to a return that has been filed."""
+    today = views.as_of()
+    ahead = [i["deadline"] for i in g["items"] if i["deadline"] >= today]
+    by = min(ahead) - timedelta(days=3) if ahead else views._next_working(today + timedelta(days=7))
+    if by <= today:
+        by = max(min(ahead), today + timedelta(days=1))
+    return by, len(ahead) < len(g["items"])
 
 
 def _letter(g: dict, co: dict, lang: str) -> tuple[str, str]:
@@ -216,10 +336,14 @@ def _letter(g: dict, co: dict, lang: str) -> tuple[str, str]:
                                          if el else
                                          f"we see it in myDATA (MARK {i['md']['mark']}) but have not received the {what}. Please send us a copy."))
     name = co["NAME"] if el else co.get("NAME_EN") or co["NAME"]
-    due = ""
-    if g["deadline"]:
-        due = (f"\nΧρειαζόμαστε την τακτοποίηση έως {g['deadline'] - timedelta(days=3):%d/%m/%Y}, πριν από τη δήλωση ΦΠΑ της περιόδου.\n" if el else
-               f"\nWe need this settled by {g['deadline'] - timedelta(days=3):%d/%m/%Y}, before the VAT return of the period.\n")
+    by = f"{g['ask_by']:%d/%m/%Y}"
+    if g["late"]:
+        due = (f"\nΗ προθεσμία της δήλωσης ΦΠΑ έχει περάσει για παραστατικά της λίστας. Παρακαλούμε για την τακτοποίηση έως {by}, ώστε να "
+               "προχωρήσουμε στην τροποποιητική δήλωση.\n" if el else
+               f"\nThe VAT return deadline has passed for documents on this list. Please settle them by {by}, so that we can file the amending return.\n")
+    else:
+        due = (f"\nΧρειαζόμαστε την τακτοποίηση έως {by}, πριν από τη δήλωση ΦΠΑ της περιόδου.\n" if el else
+               f"\nWe need this settled by {by}, before the VAT return of the period.\n")
     if el:
         return (f"Παραστατικά προς τακτοποίηση στο myDATA - {name}",
                 f"Καλημέρα σας,\n\nαπό τον έλεγχο των βιβλίων μας με το myDATA προκύπτουν τα παρακάτω για την εταιρεία σας (ΑΦΜ {g['afm']}):\n\n"
@@ -232,32 +356,49 @@ def _letter(g: dict, co: dict, lang: str) -> tuple[str, str]:
 # ---- entries to pass in the ERP -------------------------------------------------------------------------------------------
 ENTRY_RULES = ("B01", "B07", "B06", "B03", "B04", "P01", "P07")
 ACCOUNT = {"bank": ("38.03.{:02d}", "Καταθέσεις όψεως", "Sight deposits"), "charges": ("65.98.00", "Τραπεζικά έξοδα", "Bank charges"),
-           "vat": ("54.00.20", "ΦΠΑ αγορών", "Input VAT"), "goods": ("24.01.00", "Αγορές πρώτων υλών", "Purchases of raw materials"),
-           "services": ("64.98.00", "Λοιπά έξοδα", "Other expenses"), "unknown": ("—", "Να οριστεί", "To be chosen")}
-SERVICES = {"Μεταφορές", "Ενέργεια", "Καύσιμα", "Συντήρηση", "Αναλύσεις", "Ασφάλιστρα", "Συσκευασία"}
+           "vat": ("54.00.20.{:02d}", "ΦΠΑ εισροών {}%", "Input VAT {}%"), "unknown": ("—", "Να οριστεί", "To be chosen")}
+# where a supplier's invoice goes, by the supplier's category; a category that is not here is a raw material
+COST = {"": ("24.01.00", "Αγορές πρώτων υλών", "Purchases of raw materials"),
+        "Συσκευασία": ("24.02.00", "Αγορές υλικών συσκευασίας", "Purchases of packaging materials"),
+        "Μεταφορές": ("64.00.00", "Έξοδα μεταφορών", "Transport"), "Ενέργεια": ("62.00.00", "Ηλεκτρικό ρεύμα", "Electricity"),
+        "Καύσιμα": ("64.08.00", "Καύσιμα και λιπαντικά", "Fuel and lubricants"), "Συντήρηση": ("62.07.00", "Επισκευές και συντηρήσεις", "Repairs and maintenance"),
+        "Αναλύσεις": ("61.98.00", "Αμοιβές τρίτων, αναλύσεις", "Third-party fees, analyses"), "Ασφάλιστρα": ("62.05.00", "Ασφάλιστρα", "Insurance")}
+RATES = (6, 13, 24)
+
+
+def _rate(net: float, vat: float) -> int | None:
+    """The one VAT rate of a document, or none when it mixes rates."""
+    return next((r for r in RATES if abs(net * r / 100 - vat) <= 0.05), None)
 
 
 def entries(key: str | None = None) -> list[dict]:
     """For each finding that an entry puts right, the entry: debit and credit lines that add up. The account codes follow the
-    usual Greek chart; at installation they become the company's own."""
-    trader = {t["TRDR"]: t for t in db.q("SELECT TRDR, CODE, NAME, SODTYPE, TRDCATEGORY FROM TRDR")}
-    acc_of = {t["id"]: t["account_id"] for t in db.q("SELECT id, account_id FROM bank_txn WHERE id IN (SELECT bank_txn_id FROM finding)")}
+    usual Greek chart; at installation they become the company's own. `wait` says what an entry lacks before it can be
+    approved: the partner, or the document it stands on."""
+    trader = {t["TRDR"]: t for t in db.q("SELECT TRDR, CODE, NAME, SODTYPE, TRDCATEGORY, AFM FROM TRDR")}
+    txn = {t["id"]: t for t in db.q("SELECT id, account_id, bank_ref FROM bank_txn WHERE id IN (SELECT bank_txn_id FROM finding)")}
     md = {m["id"]: m for m in db.q("SELECT * FROM mydata_doc WHERE id IN (SELECT mydata_id FROM finding)")}
     out = []
     for f in views.findings(rules=ENTRY_RULES, key=key):
         t = trader.get(f["trdr"])
         a = abs(f["amount"] or 0.0)
+        row = txn.get(f["bank_txn_id"]) or {}
+        bank = row.get("account_id")
 
         def line(kind, debit=0.0, credit=0.0, n=None):
+            rate = None
             if kind == "partner":
                 code, el, en = (t["CODE"], t["NAME"], t["NAME"]) if t else ACCOUNT["unknown"]
+            elif kind == "cost":
+                code, el, en = COST.get(t["TRDCATEGORY"] if t else "", COST[""])
+            elif kind == "vat" and n is None:
+                code, el, en = "54.00.20", "ΦΠΑ εισροών, περισσότεροι συντελεστές", "Input VAT, several rates"
             else:
-                code, el, en = ACCOUNT[kind]
-                code = code.format(n or 0)
-            return dict(account=code, el=el, en=en, debit=round(debit, 2), credit=round(credit, 2))
+                code, el, en = (x.format(n or 0) for x in ACCOUNT[kind])
+                rate = n if kind == "vat" else None
+            return dict(account=code, el=el, en=en, debit=round(debit, 2), credit=round(credit, 2), rate=rate)
 
-        bank = acc_of.get(f["bank_txn_id"])
-        r = f["rule"]
+        r, m = f["rule"], None
         if r == "B01":
             kind, lines = ("Είσπραξη", "Receipt"), [line("bank", debit=a, n=bank), line("partner", credit=a)]
         elif r == "B07":
@@ -272,30 +413,82 @@ def entries(key: str | None = None) -> list[dict]:
             m = md.get(f["mydata_id"])
             if not m:
                 continue
-            cost = "services" if t and t["TRDCATEGORY"] in SERVICES else "goods"
+            rate = _rate(m["net"], m["vat"])
             if r == "P01":
                 kind = ("Τιμολόγιο αγοράς", "Purchase invoice")
-                lines = [line(cost, debit=m["net"]), line("vat", debit=m["vat"]), line("partner", credit=m["total"])]
+                lines = [line("cost", debit=m["net"]), line("vat", debit=m["vat"], n=rate), line("partner", credit=m["total"])]
             else:
                 kind = ("Πιστωτικό προμηθευτή", "Supplier credit note")
-                lines = [line("partner", debit=m["total"]), line(cost, credit=m["net"]), line("vat", credit=m["vat"])]
-        out.append(dict(f, kind=kind, lines=lines, complete=all(x["account"] != "—" for x in lines),
-                        total=round(sum(x["debit"] for x in lines), 2)))
+                lines = [line("partner", debit=m["total"]), line("cost", credit=m["net"]), line("vat", credit=m["vat"], n=rate)]
+            lines = [x for x in lines if x["debit"] or x["credit"]]
+        complete = all(x["account"] != "—" for x in lines)
+        wait = "partner" if not complete else "document" if r in DOCUMENT_OF and not f["received"] else None
+        out.append(dict(f, kind=kind, lines=lines, complete=complete, wait=wait, ready=not wait and not f["exported"],
+                        total=round(sum(x["debit"] for x in lines), 2), number=f"{m['series']}-{m['aa']}" if m else None, mark=m["mark"] if m else None,
+                        afm=t["AFM"] if t else None, bank_ref=row.get("bank_ref"), can_choose=PARTNER_OF.get(r), needs_document=r in DOCUMENT_OF))
     return out
 
 
-def entries_csv(lang: str, only_approved: bool = True) -> str:
+def partners(sodtype: int) -> list[dict]:
+    return db.q("SELECT TRDR, CODE, NAME, AFM FROM TRDR WHERE SODTYPE = :s AND ISACTIVE = 1 ORDER BY NAME", s=sodtype)
+
+
+def _csv_lines(e: dict) -> list[dict]:
+    """An entry as the export keeps it: everything the file needs, so that the file can be made again after the books change."""
+    return [dict(entry=e["key"], date=str(e["ref_date"])[:10], kind=e["kind"], account=x["account"], name=[x["el"], x["en"]], debit=x["debit"],
+                 credit=x["credit"], reference=e["number"] or e["fincode"] or e["bank_ref"] or "", mark=e["mark"] or "", tax_number=e["afm"] or "",
+                 vat_rate=x["rate"] or "", text=[RULES[e["rule"]].el, RULES[e["rule"]].en]) for x in e["lines"]]
+
+
+def entries_csv(lang: str, only_approved: bool = True, batch: str | None = None) -> str:
+    """The approved entries that have not gone out yet, all proposed ones, or the file of an earlier export exactly as it was."""
+    if batch:
+        content = db.scalar("SELECT content FROM export_batch WHERE id = :b", b=batch)
+        if content is None:
+            raise KeyError(batch)
+        lines = json.loads(content)
+    else:
+        lines = [x for e in entries() if not only_approved or (e["status"] == "approved" and e["ready"]) for x in _csv_lines(e)]
     buf = io.StringIO()
     w = csv.writer(buf, delimiter=";" if lang == "el" else ",")
-    w.writerow(["entry", "date", "type", "account", "account_name", "debit", "credit", "reference", "text"])
+    w.writerow(["entry", "date", "type", "account", "account_name", "debit", "credit", "reference", "mark", "tax_number", "vat_rate", "text"])
     num = lambda v: "" if not v else f"{v:.2f}".replace(".", "," if lang == "el" else ".")  # noqa: E731
-    for e in entries():
-        if only_approved and e["status"] != "approved":
-            continue
-        for x in e["lines"]:
-            w.writerow([e["key"], str(e["ref_date"])[:10], e["kind"][lang == "en"], x["account"], x[lang], num(x["debit"]), num(x["credit"]),
-                        e["fincode"] or "", RULES[e["rule"]].el if lang == "el" else RULES[e["rule"]].en])
+    i = int(lang == "en")
+    for x in lines:
+        w.writerow([x["entry"], x["date"], x["kind"][i], x["account"], x["name"][i], num(x["debit"]), num(x["credit"]), x["reference"], x["mark"],
+                    x["tax_number"], x["vat_rate"], x["text"][i]])
     return buf.getvalue()
+
+
+def export() -> str | None:
+    """Closes the approved entries into one file and marks them, so that no entry goes to the ERP twice. None: nothing to export."""
+    with db.write() as c:
+        es = [e for e in entries() if e["status"] == "approved" and e["ready"]]
+        if not es:
+            return None
+        batch = base = re.sub(r"\D", "", stamp())
+        n = 1
+        while db.scalar("SELECT 1 FROM export_batch WHERE id = :b", b=batch):
+            n += 1
+            batch = f"{base}-{n}"
+        c.exec_driver_sql("INSERT INTO export_batch (id, entries, content) VALUES (?, ?, ?)",
+                          (batch, len(es), json.dumps([x for e in es for x in _csv_lines(e)], ensure_ascii=False)))
+        for e in es:
+            c.exec_driver_sql("UPDATE finding_state SET exported = ? WHERE key = ?", (batch, e["key"]))
+    return batch
+
+
+def cancel_export(batch: str) -> int:
+    """For a file that never reached the ERP: its entries are approved and waiting again."""
+    with db.write() as c:
+        c.exec_driver_sql("UPDATE finding_state SET exported = NULL WHERE exported = ?", (batch,))
+        return c.exec_driver_sql("DELETE FROM export_batch WHERE id = ?", (batch,)).rowcount
+
+
+def exports() -> list[dict]:
+    rows = db.q("SELECT id, entries, content FROM export_batch ORDER BY id DESC")
+    return [dict(id=r["id"], entries=r["entries"], date=f"{r['id'][:4]}-{r['id'][4:6]}-{r['id'][6:8]}", time=f"{r['id'][8:10]}:{r['id'][10:12]}",
+                 total=round(sum(x["debit"] for x in json.loads(r["content"])), 2)) for r in rows]
 
 
 # ---- delivery notes ----------------------------------------------------------------------------------------------------------
@@ -476,7 +669,7 @@ def clients() -> list[dict]:
             due = [o for o in views.obligations() if o["state"] == "issue"]
             out.append(dict(id=cid, name=co["NAME"], name_en=co.get("NAME_EN") or co["NAME"], afm=co["AFM"], city=co["CITY"],
                             findings=k["findings"], high=k["findings_high"], vat_at_risk=k["vat_at_risk"], month=prev, ready=m["ready"],
-                            vat_diff=m["vat"]["diff"], blocking=len(m["blocking"]), deadline=m["deadline"], days_left=m["days_left"],
+                            vat_diff=m["left"], blocking=len(m["blocking"]), deadline=m["deadline"], days_left=m["days_left"],
                             chase=len(chase()), bank_unexplained=k["bank_unexplained"], overdue=k["overdue"],
                             next_due=due[0] if due else None, last_run=k["last_run"]))
     return out

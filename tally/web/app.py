@@ -3,6 +3,7 @@ from __future__ import annotations
 import contextvars
 import hashlib
 import math
+import re
 from contextlib import asynccontextmanager
 from datetime import date
 from pathlib import Path
@@ -80,8 +81,39 @@ def _asset_version() -> str:
 templates.env.globals["v"] = _asset_version()
 
 
+class CompanyInPath:
+    """/c/2/findings is /findings of company 2. The company belongs to the address and not to a cookie, so two tabs with two
+    companies never mix: every link, form and request a page makes starts with the prefix the page itself was opened with."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http":
+            root = scope.get("root_path", "").rstrip("/")
+            path = scope["path"]
+            inner = path[len(root):] if root and path.startswith(root + "/") else path
+            m = re.match(r"/c/(\d{1,4})(/.*)?$", inner)
+            if m and m[1] in db.client_ids():
+                new = f"{root}/c/{m[1]}"
+                scope = dict(scope, root_path=new, path=new + (m[2] or "/"), company=m[1], plain_root=root)
+        await self.app(scope, receive, send)
+
+
 def prefix_of(request: Request) -> str:
     return request.scope.get("root_path", "").rstrip("/")
+
+
+def plain_root(request: Request) -> str:
+    """The prefix without the company: what every company shares (styles, API pages, the list of companies)."""
+    return request.scope.get("plain_root", prefix_of(request))
+
+
+def page_prefix(request: Request) -> str:
+    """What the links of a page start with: always with the company, also when the page was opened without one."""
+    if "company" in request.scope or len(db.client_ids()) == 1:
+        return prefix_of(request)
+    return f"{prefix_of(request)}/c/{db.current_client()}"
 
 
 def route_path(request: Request) -> str:
@@ -93,7 +125,7 @@ def route_path(request: Request) -> str:
 async def keep_prefix_on_redirects(request: Request, call_next):
     lang = request.query_params.get("lang") or request.cookies.get("lang") or settings.default_lang
     LANG.set(lang if lang in ("el", "en") else "el")
-    db.set_client(request.query_params.get("client") or request.cookies.get("client"))
+    db.set_client(request.scope.get("company") or request.query_params.get("client") or request.cookies.get("client"))
     if request.method in ("GET", "HEAD") and not route_path(request).startswith("/mcp"):
         with db.snapshot():  # a page makes many queries: all of them see the same data
             resp = await call_next(request)
@@ -103,6 +135,9 @@ async def keep_prefix_on_redirects(request: Request, call_next):
     if rp and loc and loc.startswith("/") and not loc.startswith("//") and loc != rp and not loc.startswith(rp + "/"):
         resp.headers["location"] = rp + loc
     return resp
+
+
+app.add_middleware(CompanyInPath)  # added last, so it runs first: everything after it knows the company
 
 
 # ---- formatting -------------------------------------------------------------------------------------------------------
@@ -234,11 +269,12 @@ templates.env.globals.update({"_": _, "loc": loc, "rule_title": rule_title, "RUL
 
 
 def render(request: Request, name: str, status_code: int = 200, **ctx):
-    ctx.update(request=request, path=route_path(request), prefix=prefix_of(request), DEMO_MODE=settings.demo_mode, lang=LANG.get(),
+    ctx.update(request=request, path=route_path(request), prefix=page_prefix(request), root=plain_root(request), DEMO_MODE=settings.demo_mode, lang=LANG.get(),
                company=company_name(), as_of=settings.as_of, several=len(db.client_ids()) > 1, nav=nav_state())
     resp = templates.TemplateResponse(request, name, ctx, status_code=status_code)
-    if request.query_params.get("client") in db.client_ids():
-        resp.set_cookie("client", request.query_params["client"], max_age=3600 * 24 * 365, samesite="lax")
+    # only for an address without a company, such as a bookmark: it opens the one seen last
+    if (chosen := request.scope.get("company") or request.query_params.get("client")) in db.client_ids():
+        resp.set_cookie("client", chosen, max_age=3600 * 24 * 365, samesite="lax")
     if request.query_params.get("lang") in ("el", "en"):
         resp.set_cookie("lang", request.query_params["lang"], max_age=3600 * 24 * 365, samesite="lax")
     return resp
@@ -381,9 +417,10 @@ def search(request: Request, q: str = ""):
         return r
     traders = views.find_traders(q) if q else []
     docs = (views.documents("sales", q, limit=30) + views.documents("purchases", q, limit=30)) if q else []
-    if len(traders) == 1 and not docs:
+    money_docs, only, lines = views.find_elsewhere(q, limit=30) if q else ([], [], [])
+    if len(traders) == 1 and not (docs or money_docs or only or lines):
         return RedirectResponse(f"/partner/{traders[0]['TRDR']}", status_code=303)
-    return render(request, "search.html", q=q, traders=traders, docs=docs)
+    return render(request, "search.html", q=q, traders=traders, docs=docs + money_docs, only=only, lines=lines)
 
 
 @app.get("/assistant", response_class=HTMLResponse, include_in_schema=False)
@@ -394,7 +431,7 @@ def assistant(request: Request, tool: str | None = None, arg: str | None = None)
     out = None
     if tool:
         out = at.run_tool(tool, arg)
-    base = str(request.base_url).rstrip("/")  # carries the prefix already
+    base = f"{request.base_url.scheme}://{request.base_url.netloc}{plain_root(request)}"
     return render(request, "assistant.html", tools=at.TOOL_CARDS, tool=tool, arg=arg or "", out=out, mcp_url=base + "/mcp/",
                   examples=at.EXAMPLES)
 
@@ -435,9 +472,11 @@ def back(request: Request, default: str) -> RedirectResponse:
 
 class Decision(BaseModel):
     key: Annotated[str, Field(pattern=r"^[A-Z]\d\d-[a-z0-9-]{1,40}$")]
-    status: Literal["open", "approved", "explained"] | None = None
+    status: Literal["open", "waiting", "approved", "fixed", "explained"] | None = None
     assignee: Annotated[str, Field(max_length=60)] | None = None
     note: Annotated[str, Field(max_length=1000)] | None = None
+    partner: Annotated[int, Field(ge=0, le=MAX_ID)] | None = None  # 0: none chosen
+    received: bool | None = None
 
 
 class Decisions(BaseModel):
@@ -451,8 +490,10 @@ def findings_decide(body: Decisions):
         before = work.change_states([i.model_dump() for i in body.items])
     except KeyError:
         raise HTTPException(404)
+    except work.Refused as e:  # nothing was saved: the reason goes to the person who decided
+        return JSONResponse({"key": e.key, "why": loc(e.why, "")}, status_code=409)
     keys = {i.key for i in body.items}
-    after = [dict(key=f["key"], status=f["status"], label=status_label(f["status"]), assignee=f["assignee"] or "", note=f["note"] or "")
+    after = [dict(key=f["key"], status=f["status"], label=status_label(f["status"]), assignee=f["assignee"] or "", note=f["note"] or "", again=f["again"])
              for f in views.findings() if f["key"] in keys]
     return JSONResponse({"before": before, "after": after, "open": work.open_counts()})
 
@@ -465,11 +506,15 @@ def quick(request: Request, q: Annotated[str, Query(max_length=100)] = ""):
     p = prefix_of(request)
     amount = views.parse_amount(q)
     by_amount, lines = views.find_amount(amount) if amount else ([], [])
-    docs = {d["FINDOC"]: d for d in by_amount + views.documents("sales", q, limit=5) + views.documents("purchases", q, limit=5)}
+    money_docs, only, by_text = views.find_elsewhere(q)
+    lines = list({b["id"]: b for b in lines + by_text}.values())[:6]
+    docs = {d["FINDOC"]: d for d in by_amount + money_docs + views.documents("sales", q, limit=5) + views.documents("purchases", q, limit=5)}
     out = [dict(group=_("Customers and suppliers"), label=t["NAME"], hint=f"{_('Customer') if t['SODTYPE'] == 13 else _('Supplier')} · {t['AFM']}",
                 href=f"{p}/partner/{t['TRDR']}") for t in views.find_traders(q, limit=6)]
     out += [dict(group=_("Documents"), label=d["FINCODE"], hint=f"{d['trader'] or ''} · {dt(d['TRNDATE'])} · {money(d['SUMAMNT'])}",
                  href=f"{p}/doc/{d['FINDOC']}") for d in docs.values()]
+    out += [dict(group=_("Only in myDATA"), label=f"{m['series']}-{m['aa']}", hint=f"{m['issuer_name'] if m['direction'] == 'expense' else m['counter_name']} · {dt(m['issue_date'])} · {money(m['total'])}",
+                 href=f"{p}/finding/{m['key']}") for m in only]
     out += [dict(group=_("Bank"), label=b["description"], hint=f"{dt(b['booked_on'])} · {money(b['amount'])}",
                  href=f"{p}/bank?{urlencode({'q': num(abs(b['amount'])), 'account': b['account_id']})}#t{b['id']}") for b in lines]
     return JSONResponse(out)
@@ -479,20 +524,32 @@ def quick(request: Request, q: Annotated[str, Query(max_length=100)] = ""):
 def finding_page(request: Request, key: KeyPath, panel: bool = False):
     if (r := need_data(request)):
         return r
+    return show_finding(request, key, panel)
+
+
+def show_finding(request: Request, key: str, panel: bool = False, refused: str | None = None):
     fs = views.findings(key=key)
     if not fs:
         raise HTTPException(404)
     f = fs[0]
+    if f["cause"]:  # one invoice of a mistake made once: the decision is made there
+        return RedirectResponse(f"/finding/{f['cause']}" + ("?panel=1" if panel else ""), status_code=303)
+    entry = next(iter(work.entries(key=key)), None)
     letter = next((g for g in work.chase() if g["trdr"] == f["trdr"]), None) if f["rule"] in work.CHASE else None
-    return render(request, "partials/finding_panel.html" if panel else "finding.html", f=f, assignees=work.assignees(), entry=next(iter(work.entries(key=key)), None), letter=letter,
+    return render(request, "partials/finding_panel.html" if panel else "finding.html", status_code=409 if refused else 200, f=f, assignees=work.assignees(), entry=entry,
+                  letter=letter, refused=refused, shows_in=views.shows_in(key), choices=work.partners(entry["can_choose"]) if entry and entry["can_choose"] else [],
                   deadline=work.vat_deadline(str(f["ref_date"])[:7]) if f["ref_date"] and f["area"] in ("sales", "purchases", "vat") else None)
 
 
 @app.post("/finding/{key}", include_in_schema=False)
-def finding_decide(request: Request, key: KeyPath, status: str = Form("open"), assignee: str = Form(""), note: str = Form("")):
-    if not views.findings(key=key):
+def finding_decide(request: Request, key: KeyPath, status: str = Form("open"), assignee: str = Form(""), note: str = Form(""),
+                   partner: Annotated[int | None, Form(ge=0, le=MAX_ID)] = None, received: list[str] | None = Form(None)):
+    try:  # the tick box sends "0" and, when ticked, "1" as well; a form without one says nothing about it
+        work.set_state(key, status, assignee, note, partner, None if received is None else "1" in received)
+    except KeyError:
         raise HTTPException(404)
-    work.set_state(key, status, assignee, note)
+    except work.Refused as e:
+        return show_finding(request, key, refused=loc(e.why, ""))
     return RedirectResponse(f"/finding/{key}", status_code=303)
 
 
@@ -514,16 +571,44 @@ def chase_page(request: Request):
 def entries_page(request: Request):
     if (r := need_data(request)):
         return r
-    return render(request, "entries.html", rows=work.entries())
+    rows = work.entries()
+    return render(request, "entries.html", rows=rows, exports=work.exports(), made=request.query_params.get("made"),
+                  to_approve=sum(1 for e in rows if e["ready"] and e["status"] in work.UNDECIDED),
+                  to_export=sum(1 for e in rows if e["ready"] and e["status"] == "approved"))
 
 
 @app.post("/entries/approve", include_in_schema=False)
 def entries_approve(request: Request, key: str = Form("")):
-    """One entry, or with no key every complete one that nobody has decided yet."""
-    for e in work.entries(key=key or None):
-        if e["complete"] and (key or e["status"] == "open"):
-            work.set_state(e["key"], "approved", e["assignee"], e["note"])
+    """One entry, or with no key every one that lacks nothing and that nobody has decided yet."""
+    with db.write():
+        for e in work.entries(key=key or None):
+            if e["ready"] and (key or e["status"] in work.UNDECIDED):
+                work.set_state(e["key"], "approved", e["assignee"], e["note"])
     return back(request, "/entries")
+
+
+@app.post("/entries/received", include_in_schema=False)
+def entries_received(request: Request, key: str = Form(...)):
+    """The document behind an entry has arrived: the entry can be approved."""
+    with db.write():
+        for e in work.entries(key=key):
+            if e["wait"] == "document":
+                work.set_state(e["key"], e["status"], e["assignee"], e["note"], received=True)
+    return back(request, "/entries")
+
+
+@app.post("/entries/export", include_in_schema=False)
+def entries_export(request: Request):
+    """Marks the approved entries as exported and leads to their file; pressed twice, the second finds nothing left."""
+    batch = work.export()
+    return RedirectResponse(f"/entries?made={batch}" if batch else "/entries", status_code=303)
+
+
+@app.post("/entries/cancel-export", include_in_schema=False)
+def entries_cancel_export(request: Request, batch: str = Form(...)):
+    if not work.cancel_export(batch):
+        raise HTTPException(404)
+    return RedirectResponse("/entries", status_code=303)
 
 
 @app.get("/deliveries", response_class=HTMLResponse, include_in_schema=False)

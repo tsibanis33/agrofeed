@@ -3,7 +3,7 @@
 -- 2. What the outside sources hold: the tax authority's myDATA lists and the bank statements.
 -- 3. What the reconciliation derives; rebuilt by `tally run`.
 
-DROP TABLE IF EXISTS finding_state; DROP TABLE IF EXISTS delivery_receipt; DROP TABLE IF EXISTS finding; DROP TABLE IF EXISTS bank_match; DROP TABLE IF EXISTS mydata_match;
+DROP TABLE IF EXISTS finding_state; DROP TABLE IF EXISTS export_batch; DROP TABLE IF EXISTS delivery_receipt; DROP TABLE IF EXISTS finding; DROP TABLE IF EXISTS bank_match; DROP TABLE IF EXISTS mydata_match;
 DROP TABLE IF EXISTS run_log; DROP TABLE IF EXISTS planted;
 DROP TABLE IF EXISTS bank_txn; DROP TABLE IF EXISTS bank_account; DROP TABLE IF EXISTS mydata_doc;
 DROP TABLE IF EXISTS TRDTRNMATCH; DROP TABLE IF EXISTS MTRLINES; DROP TABLE IF EXISTS FINDOC;
@@ -86,17 +86,24 @@ CREATE TABLE mydata_match (
 CREATE INDEX ix_mm_doc ON mydata_match(findoc);
 CREATE INDEX ix_mm_md ON mydata_match(mydata_id);
 
--- area: sales, purchases, delivery, bank, vat, compliance
+-- area: sales, purchases, delivery, bank, vat, compliance. cause: the key of the finding this one comes from (one wrong tax
+-- number shows on every invoice of the supplier); the lists and the counts show the cause only, and its decision covers both.
 CREATE TABLE finding (
   id INTEGER PRIMARY KEY, key TEXT NOT NULL, area TEXT NOT NULL, rule TEXT NOT NULL, severity TEXT NOT NULL,
   ref_date DATE, trdr INTEGER, findoc INTEGER, mydata_id INTEGER, bank_txn_id INTEGER,
   amount REAL, vat_at_risk REAL DEFAULT 0, msg_el TEXT NOT NULL, msg_en TEXT NOT NULL,
-  action_el TEXT, action_en TEXT);
+  action_el TEXT, action_en TEXT, cause TEXT);
 CREATE INDEX ix_finding_area ON finding(area, rule);
 
 -- what people decided about a finding. The key names the same finding across runs (rule and what it points at), so the
 -- decision stays when the reconciliation runs again; new books start clean.
-CREATE TABLE finding_state (key TEXT PRIMARY KEY, status TEXT NOT NULL DEFAULT 'open', assignee TEXT, note TEXT, updated TEXT);
+-- partner: the customer or supplier chosen for an entry the bank line does not name. received: the document behind the entry is
+-- in our hands. exported: the export the entry went out with. again: marked fixed, yet the next reconciliation found it. Columns added later are also in db.UPGRADES.
+CREATE TABLE finding_state (key TEXT PRIMARY KEY, status TEXT NOT NULL DEFAULT 'open', assignee TEXT, note TEXT, updated TEXT,
+                            partner INTEGER, received INTEGER, exported TEXT, again INTEGER);
+
+-- every file of entries handed to the ERP, as it was: the entries leave the list once they are booked, the file stays
+CREATE TABLE export_batch (id TEXT PRIMARY KEY, entries INTEGER NOT NULL, content TEXT NOT NULL);
 
 CREATE TABLE run_log (id INTEGER PRIMARY KEY, started TEXT, finished TEXT, findings INTEGER, matched_bank INTEGER,
                       matched_mydata INTEGER);

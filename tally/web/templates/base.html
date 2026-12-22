@@ -6,15 +6,15 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{% block title %}Tally{% endblock %} · {{ company }}</title>
 <script>try { if (localStorage.tallyDensity === 'compact') document.documentElement.dataset.density = 'compact'; } catch {}</script>
-<link rel="preload" href="{{ prefix }}/static/fonts/ibm-plex-sans-{{ 'greek' if lang == 'el' else 'latin' }}.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="{{ prefix }}/static/css/app.css?v={{ v }}">
-<link rel="icon" href="{{ prefix }}/static/favicon.svg?v={{ v }}" type="image/svg+xml">
-<link rel="icon" href="{{ prefix }}/static/favicon-32.png?v={{ v }}" type="image/png" sizes="32x32">
-<link rel="apple-touch-icon" href="{{ prefix }}/static/apple-touch-icon.png?v={{ v }}">
-<script src="{{ prefix }}/static/js/tip.js?v={{ v }}" defer blocking="render"></script>
-<script src="{{ prefix }}/static/js/app.js?v={{ v }}" defer blocking="render"></script>
+<link rel="preload" href="{{ root }}/static/fonts/ibm-plex-sans-{{ 'greek' if lang == 'el' else 'latin' }}.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="{{ root }}/static/css/app.css?v={{ v }}">
+<link rel="icon" href="{{ root }}/static/favicon.svg?v={{ v }}" type="image/svg+xml">
+<link rel="icon" href="{{ root }}/static/favicon-32.png?v={{ v }}" type="image/png" sizes="32x32">
+<link rel="apple-touch-icon" href="{{ root }}/static/apple-touch-icon.png?v={{ v }}">
+<script src="{{ root }}/static/js/tip.js?v={{ v }}" defer blocking="render"></script>
+<script src="{{ root }}/static/js/app.js?v={{ v }}" defer blocking="render"></script>
 </head>
-<body data-prefix="{{ prefix }}" data-lang="{{ lang }}">
+<body data-prefix="{{ prefix }}" data-path="{{ path }}" data-lang="{{ lang }}">
 <a class="skip" href="#main">{{ _('Skip to the content') }}</a>
 <aside class="side" id="side">
   <div class="side-top">
@@ -59,7 +59,7 @@
   <a href="{{ prefix }}/how-it-works">{{ _('How it works') }}</a>
   <a href="{{ prefix }}/assumptions">{{ _('Assumptions') }}</a>
   <a href="{{ prefix }}/made-to-fit">{{ _('Made to fit') }}</a>
-  <a href="{{ prefix }}/api/docs">API</a>
+  <a href="{{ root }}/api/docs">API</a>
   <span class="end">{{ _('Fictional data') }}, {{ as_of|dt }}</span>
   <form method="post" action="{{ prefix }}/new-data"><button type="submit" data-tip="{{ _('Replaces the books with another fictional year and other mistakes.') }}">{{ _('New data') }}</button></form>
 </footer>
@@ -81,8 +81,10 @@
   <form class="sel-act" id="sel-act" hidden>
     <input type="text" name="assignee" list="people" maxlength="60" aria-label="{{ _('Assigned to') }}" placeholder="{{ _('Assigned to') }}">
     <button class="btn" type="submit" value="">{{ _('Assign') }}</button>
-    <button class="btn" type="submit" value="explained">{{ _('Mark explained') }}</button>
-    <button class="btn primary" type="submit" value="approved">{{ _('Approve') }}</button>
+    <button class="btn" type="submit" value="waiting">{{ _('Waiting') }}</button>
+    <button class="btn" type="submit" value="fixed">{{ _('Fixed') }}</button>
+    <button class="btn" type="submit" value="explained">{{ _('Explained') }}</button>
+    <button class="btn" type="submit" value="approved" data-tip="{{ tip('sel_approve') }}">{{ _('Approve') }}</button>
   </form>
   <button type="button" class="icon-btn" id="sel-clear" aria-label="{{ _('Clear the selection') }}" data-tip="{{ _('Clear the selection') }} (Esc)">{{ icon('close') }}</button>
 </div>
@@ -99,7 +101,7 @@
   <div class="sheet-head"><h2 id="keys-title">{{ _('Keyboard shortcuts') }}</h2><form method="dialog"><button class="icon-btn" aria-label="{{ _('Close') }}">{{ icon('close') }}</button></form></div>
   <div class="sheet-body">
     <ul class="keys">
-      {% for keys, what in [(['Ctrl', 'K'], _('Search everything')), (['/'], _('Search in this list')), (['J', 'K'], _('Next and previous row')), (['↵'], _('Open the row')), (['X'], _('Select the row')), (['A'], _('Approve the finding')), (['E'], _('Mark the finding explained')), (['U'], _('Undo the last decision')), (['Esc'], _('Close, or clear the selection'))] %}
+      {% for keys, what in [(['Ctrl', 'K'], _('Search everything')), (['/'], _('Search in this list')), (['J', 'K'], _('Next and previous row')), (['↵'], _('Open the row')), (['X'], _('Select the row')), (['A'], _('Approve the entry')), (['D'], _('Mark the finding fixed')), (['W'], _('Mark the finding waiting')), (['E'], _('Mark the finding explained')), (['U'], _('Undo the last decision')), (['Esc'], _('Close, or clear the selection'))] %}
       <li><span>{{ what }}</span><span>{% for k in keys %}<kbd>{{ k }}</kbd>{% endfor %}</span></li>{% endfor %}
     </ul>
     <div><p class="muted">{{ _('Press G, then the letter of a page.') }}</p><ul class="keys" id="go-keys"></ul></div>
@@ -110,7 +112,7 @@
   'copied': _('Copied'), 'undo': _('Undo'), 'undone': _('Undone'), 'saved': _('Saved'), 'failed': _('Not saved. Check the connection and try again.'),
   'loadfail': _('Could not load the finding.'), 'retry': _('Try again'),
   'selected': _('selected'), 'findings': _('findings'), 'of': _('of'), 'pages': _('Pages'), 'all': _('All results for'), 'none': _('Nothing found. Try part of the name, the number or the exact amount.'),
-  'selectrow': _('Select the row'), 'selectall': _('Select every row shown'), 'sort': _('Click to sort'), 'approved': _('Approved'), 'explained': _('Explained')
+  'selectrow': _('Select the row'), 'selectall': _('Select every row shown'), 'sort': _('Click to sort'), 'approved': _('Approved'), 'explained': _('Explained'), 'fixed': _('Fixed'), 'waiting': _('Waiting'), 'again': _('found again')
 }|tojson }}</script>
 </body>
 </html>

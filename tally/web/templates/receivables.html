@@ -35,12 +35,12 @@
   </table></div>
   {% else %}
   <div class="table-wrap" tabindex="0"><table class="grid" data-select="rows">
-    <thead><tr>{{ th(_('Supplier'), 'col_supplier') }}{{ th(_('Owed'), 'col_owed', true) }}{{ th(_('Overdue'), 'col_sup_overdue', true) }}{{ th(_('Next 7 days'), 'col_due_7', true) }}{{ th(_('To pay in 14 days'), 'col_due_14', true) }}{{ th('15–30', 'col_due_30', true) }}{{ th(_('Later'), 'col_later', true) }}{{ th(_('Next due'), 'col_next_due') }}</tr></thead>
+    <thead><tr>{{ th(_('Supplier'), 'col_supplier') }}{{ th(_('Owed'), 'col_owed', true) }}{{ th(_('Overdue'), 'col_sup_overdue', true) }}{{ th(_('Next 7 days'), 'col_due_7', true) }}{{ th(_('8–14 days'), 'col_due_14', true) }}{{ th(_('15–30 days'), 'col_due_30', true) }}{{ th(_('Later'), 'col_later', true) }}{{ th(_('Next due'), 'col_next_due') }}</tr></thead>
     <tbody>
     {% for r in pay %}
       <tr><td class="cut"><a href="{{ prefix }}/partner/{{ r.trdr }}" data-tip="{{ r.code }} · {{ r.category }}{% if r.country != 'GR' %} · {{ r.country }}{% endif %}">{{ r.name }}</a></td>
         <td class="num">{{ r.balance|money }}</td><td class="num t-error">{{ r.overdue|money if r.overdue else '' }}</td>
-        <td class="num">{{ r.due_7|money if r.due_7 else '' }}</td><td class="num">{{ r.due_14|money if r.due_14 else '' }}</td><td class="num">{{ r.due_30|money if r.due_30 else '' }}</td><td class="num">{{ r.later|money if r.later else '' }}</td>
+        <td class="num">{{ r.due_7|money if r.due_7 else '' }}</td><td class="num">{{ r.due_8_14|money if r.due_8_14 else '' }}</td><td class="num">{{ r.due_30|money if r.due_30 else '' }}</td><td class="num">{{ r.later|money if r.later else '' }}</td>
         <td>{{ r.next_due|dt if r.next_due else '' }}</td></tr>
     {% endfor %}
     </tbody>

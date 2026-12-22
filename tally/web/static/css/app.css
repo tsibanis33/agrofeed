@@ -201,10 +201,12 @@ tr.is-picked, tr.is-picked:hover { background: var(--green-tint); }
 tr:target { background: var(--green-tint); }
 tr.is-at { background: var(--panel-2); }
 tr.is-at td { box-shadow: inset 0 1px 0 var(--green), inset 0 -1px 0 var(--green); }
-tr[data-status=approved] .row-main, tr[data-status=explained] .row-main { color: var(--ink-2); }
+tr[data-status=approved] .row-main, tr[data-status=explained] .row-main, tr[data-status=fixed] .row-main { color: var(--ink-2); }
 a.row-main { color: var(--ink); cursor: pointer; }
-td.st { min-width: 104px; }  /* room for a decision, so that saving one does not move the table */
+td.st { min-width: 118px; }  /* room for a decision, so that saving one does not move the table */
 .st .who { display: block; max-width: 11em; overflow: hidden; text-overflow: ellipsis; color: var(--ink-2); font-size: var(--fs-0); }
+tr.is-new { background: var(--green-tint); }
+tr.sum td { font-weight: 600; }
 tfoot td { border-top: 1px solid var(--rule); border-bottom: 0; font-weight: 600; }
 td.wrap { white-space: normal; min-width: 14em; }
 td.fit { width: 1%; }
@@ -225,6 +227,10 @@ td .tag:last-child { margin-right: 0; }
 .chip { display: inline-block; padding: 0 8px; font-size: var(--fs-0); font-weight: 500; line-height: 20px; border-radius: 10px; }
 .chip.approved { color: var(--ok); background: var(--green-tint); }
 .chip.explained { color: var(--info); background: var(--info-tint); }
+.chip.fixed { color: var(--ok); background: var(--green-tint); }
+.chip.waiting { color: var(--warning); background: var(--warning-tint); }
+.chip.again { color: var(--error); background: var(--error-tint); }
+.chip.exported { color: var(--ink-2); background: var(--rule-2); }
 .tag.high { color: var(--error); background: var(--error-tint); }
 .tag.medium { color: var(--warning); background: var(--warning-tint); }
 .tag.low { color: var(--info); background: var(--info-tint); }
@@ -245,15 +251,16 @@ input::placeholder { color: var(--ink-2); opacity: 1; }
 .btn:active { background: var(--panel-2); }
 .btn.primary { color: #fff; background: var(--green); border-color: var(--green); font-weight: 500; }
 .btn.primary:hover, .btn.primary:active { background: var(--green-ink); border-color: var(--green-ink); }
-.btn:disabled, .btn[aria-busy=true] { opacity: 0.6; cursor: progress; }
+.btn:disabled { opacity: 0.55; cursor: default; }
+.btn[aria-busy=true] { opacity: 0.6; cursor: progress; }
 
 /* one choice of a few */
-.seg { display: flex; margin: 0; padding: 0; border: 0; }
+.seg { display: flex; flex-wrap: wrap; row-gap: 1px; margin: 0; padding: 0; border: 0; }
 .seg legend { padding: 0 0 3px; color: var(--ink-2); font-size: var(--fs-0); }
-.stack .seg label { display: block; flex: 1; }
+.stack .seg label { display: block; flex: 1 1 auto; white-space: nowrap; }
 .stack .seg input { position: absolute; width: 1px; opacity: 0; }
 .seg span { display: block; }
-.seg label > span { padding: 6px 10px; text-align: center; font-size: var(--fs-1); color: var(--ink); background: var(--panel); border: 1px solid var(--rule); margin-left: -1px; cursor: pointer; transition: background-color 120ms, color 120ms; }
+.seg label > span { padding: 6px 8px; text-align: center; font-size: var(--fs-1); color: var(--ink); background: var(--panel); border: 1px solid var(--rule); margin-left: -1px; cursor: pointer; transition: background-color 120ms, color 120ms; }
 .seg legend span { display: inline; }
 .seg label:first-of-type > span { margin-left: 0; border-radius: var(--radius) 0 0 var(--radius); }
 .seg label:last-of-type > span { border-radius: 0 var(--radius) var(--radius) 0; }
@@ -265,6 +272,9 @@ input::placeholder { color: var(--ink-2); opacity: 1; }
 .stack { display: grid; gap: 10px; max-width: 34em; }
 .stack label { display: grid; gap: 3px; color: var(--ink-2); font-size: var(--fs-0); }
 .stack input, .stack select, .stack textarea { font: inherit; font-size: var(--fs-1); color: var(--ink); padding: 5px 8px; border: 1px solid var(--rule); border-radius: var(--radius); background: var(--panel); width: 100%; }
+.stack .tick { display: flex; align-items: center; gap: 8px; color: var(--ink); font-size: var(--fs-1); }
+.stack .tick input { width: 16px; height: 16px; margin: 0; }
+.stack p { margin: 0; }
 button.link { font: inherit; padding: 0; border: 0; background: none; color: var(--green-ink); cursor: pointer; }
 button.link:hover { text-decoration: underline; }
 pre.letter { margin: 0; font: inherit; white-space: pre-wrap; max-width: 75ch; }
@@ -439,3 +449,5 @@ html.is-going::after { content: ""; position: fixed; inset: 0 0 auto 0; z-index:
   .table-wrap thead th { position: static !important; }
   tr { break-inside: avoid; }
 }
+
+.drawer td.num { white-space: nowrap; }  /* an amount never breaks before its euro sign */

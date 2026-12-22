@@ -12,7 +12,7 @@
       <li>{{ _('Download from myDATA the income documents the company issued and the expense documents issued to it (RequestTransmittedDocs, RequestDocs).') }}</li>
       <li>{{ _('Read the statements of every bank account (camt.053, MT940 or the bank\'s API).') }}</li>
       <li>{{ _('Match: documents to myDATA by MARK, then tax number and number, then number and amount; bank lines to receipts and payments by amount and date, scored by IBAN, reference and name; cheques by number.') }}</li>
-      <li>{{ _('Check: monthly VAT books against myDATA, cash at or above €500, tax numbers, EU VAT numbers, delivery notes left without an invoice, duplicates.') }}</li>
+      <li>{{ _('Check: monthly VAT books against myDATA, cash above €500, tax numbers, EU VAT numbers, delivery notes left without an invoice, duplicates.') }}</li>
       <li>{{ _('Write the findings with their sources, and send the morning list.') }}</li>
     </ol>
   </div>
@@ -57,7 +57,7 @@
     </ul>
   </div>
   <div class="panel">
-    <div class="panel-head"><h2>{{ _('API') }}</h2><a href="{{ prefix }}/api/docs">/api/docs →</a></div>
+    <div class="panel-head"><h2>{{ _('API') }}</h2><a href="{{ root }}/api/docs">/api/docs →</a></div>
     <div class="table-wrap" tabindex="0"><table><tbody>
       {% for p, w in [('/api/v1/summary', _('headline figures and findings per area')), ('/api/v1/findings', _('findings, filtered by area or rule')), ('/api/v1/findings.csv', _('findings for Excel')), ('/api/v1/documents', _('sales or purchases with myDATA status')), ('/api/v1/documents/{id}', _('one document in full')), ('/api/v1/bank/lines', _('statement lines and their match')), ('/api/v1/vat', _('VAT per month, books against myDATA')), ('/api/v1/receivables', _('ageing per customer')), ('/mcp/', _('the assistant server (MCP)'))] %}
       <tr><td>{{ 'POST' if p == '/mcp/' else 'GET' }}</td><td><code>{{ p }}</code></td><td class="wrap">{{ w }}</td></tr>
@@ -77,7 +77,7 @@
     <ul class="plain-list">
       <li>{{ _('myDATA: electronic books of the tax authority, document types 1.1, 1.2, 5.1, 9.3, 14.1; income and expense classifications (E3, VAT).') }}</li>
       <li>{{ _('Law 4308/2014 (Greek accounting standards): invoice by the 15th of the next month for delivery notes.') }}</li>
-      <li>{{ _('Law 4172/2013, art. 23: expenses of €500 or more paid in cash are not deductible.') }}</li>
+      <li>{{ _('Law 4172/2013, art. 23: expenses above €500 paid in cash are not deductible.') }}</li>
       <li>{{ _('Greek VAT Code: intra-EU acquisitions with reverse charge; EU sales list (VIES).') }}</li>
       <li>{{ _('B2B e-invoicing through a certified provider, mandatory in Greece in 2026.') }}</li>
       <li>{{ _('ISO 20022 camt.053 and SWIFT MT940 bank statements.') }}</li>

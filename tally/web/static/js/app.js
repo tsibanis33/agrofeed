@@ -4,6 +4,8 @@
   const $ = (s, el = document) => el.querySelector(s), $$ = (s, el = document) => [...el.querySelectorAll(s)];
   const root = document.documentElement, {prefix, lang} = document.body.dataset, W = JSON.parse($('#words').textContent);
   const el = lang === 'el';
+  // the address always names the company, also after a bookmark without one: a reload then stays in this company
+  if (/\/c\/\d+$/.test(prefix) && !location.pathname.startsWith(prefix + '/')) history.replaceState(history.state, '', prefix + document.body.dataset.path + location.search + location.hash);
   const store = {get: k => { try { return localStorage[k]; } catch { return null; } }, set: (k, v) => { try { localStorage[k] = v; } catch { /* private window */ } }};
   const make = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
   const fold = s => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/ς/g, 'σ');
@@ -20,12 +22,12 @@
   // ---- messages ----
   const toast = $('#toast');
   let toastTimer, undoItems = null;
-  const say = (text, label, act) => {
+  const say = (text, label, act, ms) => {
     clearTimeout(toastTimer);
     toast.replaceChildren(make('span', {textContent: text}));
     if (act) toast.append(make('button', {type: 'button', textContent: label, onclick: act}));
     toast.classList.add('is-on');
-    toastTimer = setTimeout(hush, act ? 9000 : 2200);
+    toastTimer = setTimeout(hush, ms || (act ? 9000 : 2200));
   };
   const hush = () => { if (toast.matches(':hover, :focus-within')) toastTimer = setTimeout(hush, 2000); else toast.classList.remove('is-on'); };
 
@@ -117,7 +119,7 @@
     for (const a of after) for (const tr of $$(`tr[data-key="${a.key}"]`)) {
       tr.dataset.status = a.status;
       const st = $('.st', tr);
-      st.replaceChildren(...(a.status === 'open' ? [] : [make('span', {className: `chip ${a.status}`, textContent: a.label})]),
+      st.replaceChildren(...(a.status === 'open' ? [] : [make('span', {className: `chip ${a.again ? 'again' : a.status}`, textContent: a.again ? W.again : a.label})]),
         ...(a.assignee ? [make('span', {className: 'who', textContent: a.assignee})] : []));
     }
   };
@@ -136,6 +138,7 @@
     let d;
     try {
       const r = await fetch(`${prefix}/findings/decide`, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({items})});
+      if (r.status === 409) { say((await r.json()).why, '', null, 9000); return false; }
       if (!r.ok) throw 0;
       d = await r.json();
     } catch { say(W.failed); return false; }
@@ -190,7 +193,7 @@
     pane.replaceChildren(box);
     pane.scrollTop = 0;
     const form = $('form', pane), draft = drafts.get(key);
-    if (form && draft) for (const [k, v] of Object.entries(draft)) form.elements[k].value = v;
+    if (form && draft) for (const [k, v] of Object.entries(draft)) { const box = tick(form); if (k === 'received') { if (box) box.checked = v; } else form.elements[k].value = v; }
   };
   const open = link => {
     const key = keyOf(link), list = link.closest('table, ul, main');
@@ -212,7 +215,9 @@
     if (back?.isConnected) back.focus({preventScroll: true});
   };
   const step = n => { const k = at.keys[at.keys.indexOf(at.key) + n]; if (k) load(k); return !!k; };
-  const fields = f => ({status: f.elements.status.value, assignee: f.elements.assignee.value, note: f.elements.note.value});
+  const tick = f => $('input[type=checkbox][name=received]', f);
+  const fields = f => ({status: f.elements.status.value, assignee: f.elements.assignee.value, note: f.elements.note.value,
+    ...(f.elements.partner && {partner: +f.elements.partner.value}), ...(tick(f) && {received: tick(f).checked})});
   pane.addEventListener('input', e => { if (e.target.form && at.key) drafts.set(at.key, fields(e.target.form)); });
   pane.addEventListener('submit', async e => {
     e.preventDefault();
@@ -327,7 +332,7 @@
       if (a) { e.preventDefault(); a.click(); }
       return;
     }
-    const does = {KeyG: () => { go = Date.now(); }, KeyJ: () => move(1), KeyK: () => move(-1), KeyA: () => act('approved'), KeyE: () => act('explained'), KeyU: undo,
+    const does = {KeyG: () => { go = Date.now(); }, KeyJ: () => move(1), KeyK: () => move(-1), KeyA: () => act('approved'), KeyE: () => act('explained'), KeyD: () => act('fixed'), KeyW: () => act('waiting'), KeyU: undo,
       KeyX: () => { const b = here() && $('.pick input', here()); if (b) { b.checked = !b.checked; onPick(b); } },
       Slash: () => { const q = $('main .filters input[name=q]'); if (q) { q.focus(); q.select(); } else find(); }}[e.code];
     if (does) { e.preventDefault(); if (!e.repeat || /Key[JK]/.test(e.code)) does(); return; }
@@ -381,10 +386,13 @@
   let goingTimer;
   const still = () => { clearTimeout(goingTimer); root.classList.remove('is-going'); $$('[aria-busy=true].btn').forEach(b => b.removeAttribute('aria-busy')); };
   const going = () => { clearTimeout(goingTimer); goingTimer = setTimeout(() => root.classList.add('is-going'), 250); };
+  document.addEventListener('submit', e => { if (e.target.dataset.confirm && !confirm(e.target.dataset.confirm)) e.preventDefault(); });
   document.addEventListener('submit', e => { if (!e.defaultPrevented && e.target.method !== 'dialog') { e.submitter?.setAttribute('aria-busy', 'true'); going(); } });
   addEventListener('pageshow', e => { still(); if (e.persisted) { side.classList.remove('is-open'); scrim.hidden = true; } });
 
   $$('main table.grid').forEach(setup);
+  const file = $('a[data-download]');  // the export just made: its file comes by itself, once
+  if (file) { history.replaceState(history.state, '', location.pathname); file.click(); }
   // the browser restores ticked boxes after "back"; the selection starts empty
   $$('.pick input').forEach(b => { b.checked = false; });
 })();

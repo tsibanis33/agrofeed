@@ -30,7 +30,7 @@ def test_document_partner_and_finding_links_open(client):
     assert client.get(f"/doc/{f['findoc']}?lang=en").status_code == 200
     assert client.get(f"/partner/{f['trdr']}?lang=en").status_code == 200
     page = client.get("/findings?lang=en").text
-    links = set(re.findall(r'href="(/(?:doc|partner)/\d+)', page))
+    links = set(re.findall(r'href="(/c/1/(?:doc|partner)/\d+)', page))
     assert links
     for href in list(links)[:15]:
         assert client.get(href).status_code == 200, href

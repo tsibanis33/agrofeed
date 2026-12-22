@@ -849,9 +849,9 @@ def generate(seed: int | None = None, as_of: date | None = None, company: dict |
               s["IBAN"], "ΠΡΟΚΑΤΑΒΟΛΗ ΚΑΛΑΜΠΟΚΙ")
     g.btx(A_OUT, t["booked_on"], -1.2, "ΠΡΟΜΗΘΕΙΑ ΕΜΒΑΣΜΑΤΟΣ", None, None, t["bank_ref"], kind="fee")
     g.plant("B07", bank_txn_id=t["id"], trdr=s["TRDR"])
-    # C01: cash at or above the limit: one collection, one payment
+    # C04 and C01: cash above the limit, one collection and one payment
     c = rng.choice([x for x in customers if x["_beh"] == "cash"] or customers[:5])
-    opens = [s for s in open_inv[c["TRDR"]] if s["_open"] >= settings.cash_limit]
+    opens = [s for s in open_inv[c["TRDR"]] if s["_open"] > settings.cash_limit]
     if not opens:
         opens = [s for s in open_inv[c["TRDR"]] if s["_open"] > 0] or [s for lst in open_inv.values() for s in lst if s["_open"] >= 600]
     s0 = opens[0]
@@ -861,10 +861,10 @@ def generate(seed: int | None = None, as_of: date | None = None, company: dict |
                 _cust=cust_by[s0["TRDR"]])
     g.match.append(dict(ID=g.nid("match"), PAYDOC=col["FINDOC"], INVDOC=s0["FINDOC"], AMOUNT=amt))
     s0["_open"] = round(s0["_open"] - amt, 2)
-    g.plant("C01", findoc=col["FINDOC"], trdr=col["TRDR"])
+    g.plant("C04", findoc=col["FINDOC"], trdr=col["TRDR"])
     sd = suppliers["diesel"]
-    opens = [p for p in pay_open[sd["TRDR"]] if p.get("_open", 0) >= settings.cash_limit] or \
-        [p for k, lst in pay_open.items() for p in lst if p.get("_open", 0) >= settings.cash_limit and sup_by[k]["COUNTRY"] == "GR"]
+    opens = [p for p in pay_open[sd["TRDR"]] if p.get("_open", 0) > settings.cash_limit] or \
+        [p for k, lst in pay_open.items() for p in lst if p.get("_open", 0) > settings.cash_limit and sup_by[k]["COUNTRY"] == "GR"]
     if opens:
         p0 = opens[0]
         sd = sup_by[p0["TRDR"]]

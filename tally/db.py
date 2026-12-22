@@ -32,6 +32,23 @@ def fold(s: str | None) -> str:
 SCHEMA = Path(__file__).with_name("schema.sql")
 
 
+# what databases made by an earlier version lack; added when they are opened, so that nobody's decisions are lost
+UPGRADES = {"finding_state": {"partner": "INTEGER", "received": "INTEGER", "exported": "TEXT", "again": "INTEGER"}, "finding": {"cause": "TEXT"}}
+
+
+def _upgrade(conn: sqlite3.Connection) -> None:
+    for table, columns in UPGRADES.items():
+        have = {r[1] for r in conn.execute(f"PRAGMA table_info({table})")}
+        for name in columns.keys() - have if have else ():
+            try:
+                conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {columns[name]}")
+            except sqlite3.OperationalError as e:
+                if "duplicate column" not in str(e):  # another connection added it meanwhile
+                    raise
+        if table == "finding_state" and have and not conn.execute("SELECT 1 FROM sqlite_master WHERE name = 'export_batch'").fetchone():
+            conn.execute("CREATE TABLE IF NOT EXISTS export_batch (id TEXT PRIMARY KEY, entries INTEGER NOT NULL, content TEXT NOT NULL)")
+
+
 def make_engine(url: str) -> Engine:
     kwargs: dict[str, Any] = {}
     if url.startswith("sqlite"):
@@ -48,6 +65,7 @@ def make_engine(url: str) -> Engine:
             conn.create_function("fold", 1, fold, deterministic=True)
             conn.execute("PRAGMA foreign_keys=ON")
             conn.execute("PRAGMA journal_mode=WAL") if url not in ("sqlite://",) else None
+            _upgrade(conn)
     return eng
 
 
@@ -62,7 +80,7 @@ def use(eng: Engine) -> None:
 
 # ---- more than one company ---------------------------------------------------------------------------------------------------
 # An accounting office looks after several companies: each has its own database, client "1" is the configured one and the
-# others sit next to it (tally.db, tally-2.db, ...). The pages choose with a cookie; everything below reads `current_engine`.
+# others sit next to it (tally.db, tally-2.db, ...). Every page address names its company (/c/2/...); everything below reads `current_engine`.
 _CLIENT: contextvars.ContextVar[str] = contextvars.ContextVar("tally_client", default="1")
 _ENGINES: dict[str, Engine] = {}
 

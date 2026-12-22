@@ -10,7 +10,7 @@
     <tbody>{% for g in groups %}
       <tr {% if g.days_left is not none and g.days_left < 7 %}class="is-blocked"{% endif %}>
         <td class="cut"><a href="#s{{ g.trdr }}">{{ g.name }}</a></td><td>{{ rules_tags(g.rules|join(',')) }}</td><td class="num">{{ g['items']|length }}</td>
-        <td class="num">{{ g.vat|money if g.vat else '' }}</td><td>{{ g.deadline|dt if g.deadline else '' }}</td>
+        <td class="num">{{ g.vat|money if g.vat else '' }}</td><td>{{ g.ask_by|dt }}</td>
         <td class="num {% if g.days_left is not none and g.days_left < 7 %}t-error{% endif %}">{% if g.days_left is not none %}{% if g.days_left < 0 %}<span class="about" tabindex="0" data-tip="{{ tip('c_late') }}">{{ g.days_left }}</span>{% else %}{{ g.days_left }}{% endif %}{% endif %}</td></tr>
     {% endfor %}</tbody>
   </table></div>

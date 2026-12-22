@@ -23,7 +23,7 @@ def _need_data() -> None:
 router = APIRouter(prefix="/api/v1", tags=["tally"], dependencies=[Depends(_need_data)])
 MAX_ID = 2**63 - 1  # what SQLite can hold
 Area = Literal["sales", "purchases", "delivery", "bank", "compliance", "vat"]
-Status = Literal["open", "approved", "explained"]
+Status = Literal["open", "waiting", "approved", "fixed", "explained"]
 Month = Annotated[str | None, Query(pattern=r"^\d{4}-\d{2}$")]
 
 
@@ -223,10 +223,14 @@ def _download(text: str, name: str) -> StreamingResponse:
                              headers={"Content-Disposition": f"attachment; filename={name}"})
 
 
-@router.get("/entries.csv", summary="The entries proposed for the ERP, approved ones unless all=true")
-def entries_csv(lang: Literal["el", "en"] = "el", all: bool = False):
+@router.get("/entries.csv", summary="Entries for the ERP: approved and not exported yet; every proposed one (all=true); or the file of one export (batch)")
+def entries_csv(lang: Literal["el", "en"] = "el", all: bool = False, batch: Annotated[str | None, Query(pattern=r"^\d{14}(-\d+)?$")] = None):
     from ..domain import work
-    return _download(work.entries_csv(lang, only_approved=not all), "entries.csv")
+    try:
+        text = work.entries_csv(lang, only_approved=not all, batch=batch)
+    except KeyError:
+        raise HTTPException(404, "No such export.")
+    return _download(text, f"entries-{batch}.csv" if batch else "entries.csv")
 
 
 @router.get("/month/{month}.csv", summary="The month file: VAT, what makes the difference with myDATA, every finding and its decision")
@@ -238,9 +242,14 @@ def month_csv(month: Annotated[str, Path(pattern=r"^20\d\d-(0[1-9]|1[0-2])$")], 
     buf = io.StringIO()
     w = csv.writer(buf, delimiter=";" if lang == "el" else ",")
     w.writerow(["month", "return_due", "ready", "output_vat_books", "input_vat_books", "payable_books", "output_vat_mydata", "input_vat_mydata",
-                "payable_mydata", "difference"])
+                "payable_mydata", "difference", "difference_not_explained"])
     w.writerow([month, m["deadline"], "yes" if m["ready"] else "no", num(v["out_books"]), num(v["in_books"]), num(v["payable_books"]),
-                num(v["out_md"]), num(v["in_md"]), num(v["payable_md"]), num(v["diff"])])
+                num(v["out_md"]), num(v["in_md"]), num(v["payable_md"]), num(v["diff"]), num(m["left"])])
+    if m["form"]:
+        w.writerow([])
+        w.writerow(["form_code", "amount"])
+        for code in sorted(k for k, x in m["form"].items() if x):
+            w.writerow([code, num(m["form"][code])])
     w.writerow([])
     w.writerow(["document", "trader", "side", "vat_books", "vat_mydata", "effect_on_payable", "who_acts", "rules"])
     for r in m["rows"] + m["rc_rows"]:

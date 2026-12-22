@@ -23,7 +23,7 @@
       <td>{{ f.ref_date|dt if f.ref_date else '' }}</td>
       <td class="num">{{ f.amount|money if f.amount is not none else '' }}</td>
       {% if vat %}<td class="num">{{ f.vat_at_risk|money if f.vat_at_risk else '' }}</td>{% endif %}
-      <td class="fit st">{% if f.status != 'open' %}<span class="chip {{ f.status }}">{{ status_label(f.status) }}</span>{% endif %}{% if f.assignee %}<span class="who">{{ f.assignee }}</span>{% endif %}</td>
+      <td class="fit st">{% if f.status != 'open' %}<span class="chip {{ 'again' if f.again else f.status }}">{{ _('found again') if f.again else status_label(f.status) }}</span>{% endif %}{% if f.assignee %}<span class="who">{{ f.assignee }}</span>{% endif %}</td>
     </tr>
   {% endfor %}
   </tbody>

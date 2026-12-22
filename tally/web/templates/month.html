@@ -17,9 +17,10 @@
   </form>
 </div>
 <div class="figures" data-live>
-  {{ figure(v.payable_books|money, _('Payable') ~ ', ' ~ _('books'), 'vat_payable', tape([(_('Output VAT'), v.out_books), (_('Input VAT'), -v.in_books)], v.payable_books)) }}
-  {{ figure(v.payable_md|money, _('Payable') ~ ', myDATA', 'vat_payable_md', tape([(_('Output VAT'), v.out_md), (_('Input VAT'), -v.in_md)], v.payable_md)) }}
-  {{ figure(v.diff|money, _('Difference'), 'vat_diff', tape([(_('Payable') ~ ', ' ~ _('books'), v.payable_books), (_('Payable') ~ ', myDATA', -v.payable_md)], v.diff), cls='t-error' if v.diff|abs > 1 else '') }}
+  {% for side, out_vat, in_vat, total, key in [(_('books'), v.out_books, v.in_books, v.payable_books, 'vat_payable'), ('myDATA', v.out_md, v.in_md, v.payable_md, 'vat_payable_md')] %}
+  {% if total < 0 %}{{ figure(-total|money, _('VAT credit') ~ ', ' ~ side, key, tape([(_('Input VAT'), in_vat), (_('Output VAT'), -out_vat)], -total)) }}{% else %}{{ figure(total|money, _('Payable') ~ ', ' ~ side, key, tape([(_('Output VAT'), out_vat), (_('Input VAT'), -in_vat)], total)) }}{% endif %}
+  {% endfor %}
+  {{ figure(m.left|money, _('Difference not explained'), 'm_left', tape([(_('Difference'), v.diff), (_('Explained'), m.left - v.diff)], m.left), cls='t-error' if m.left|abs > 1 else '') }}
   {{ figure(m.blocking|length, _('To fix before filing'), 'm_blocking', cls='t-error' if m.blocking else '') }}
   {{ figure(m.closed ~ ' / ' ~ m.findings|length, _('Decided'), 'm_decided') }}
 </div>
@@ -27,6 +28,21 @@
   <div class="panel-head"><h2>{{ term(_('Checklist'), 'm_steps') }}</h2>{% if m.findings %}<label class="progress"><span>{{ m.closed }} / {{ m.findings|length }} {{ _('findings decided') }}</span><progress max="{{ m.findings|length }}" value="{{ m.closed }}"></progress></label>{% endif %}</div>
   {{ close_steps(m.steps) }}
 </div>
+{% if m.form %}
+{% set c = m.form %}
+<div class="panel" id="form">
+  <div class="panel-head"><h2>{{ term(_('VAT return form (Φ2)'), 'm_form') }}</h2><span class="muted">{{ _('from the books') }}</span></div>
+  <div class="table-wrap" tabindex="0"><table class="form">
+    <thead><tr>{{ th(_('Line'), 'fm_line') }}{{ th(_('Code'), 'fm_code') }}{{ th(_('Value'), 'fm_value', true) }}{{ th(_('Code'), 'fm_code') }}{{ th(_('VAT'), 'fm_vat', true) }}</tr></thead>
+    <tbody>
+    {% for label, base, tax, strong in [(_('Outputs at 13%'), '301', '331', 0), (_('Outputs at 6%'), '302', '332', 0), (_('Outputs at 24%'), '303', '333', 0), (_('Taxable outputs'), '307', '337', 1), (_('Intra-EU supplies'), '342', '', 0), (_('Exports'), '348', '', 0), (_('Domestic purchases and expenses'), '361', '381', 0), (_('Intra-EU acquisitions'), '364', '384', 0), (_('Taxable inputs'), '367', '387', 1), (_('Credit of the period'), '', '470', 0), (_('Debit of the period'), '', '480', 0), (_('Credit from the previous period'), '', '401', 0), (_('Credit to carry forward'), '', '502', 1), (_('Amount to pay'), '', '511', 1)] %}
+      {% if strong or (base and c[base]) or (tax and c[tax]) %}<tr {% if strong %}class="sum"{% endif %}><td>{{ label }}</td><td>{{ base }}</td><td class="num">{{ c[base]|money if base else '' }}</td><td>{{ tax }}</td><td class="num">{{ c[tax]|money if tax else '' }}</td></tr>{% endif %}
+    {% endfor %}
+    </tbody>
+  </table></div>
+  <div class="pager">{{ _('Code 401 starts at zero in') }} {{ m.form_from|month }}{{ _(', the first month of the data. Compare it with the return you filed.') }}</div>
+</div>
+{% endif %}
 <div class="panel" id="difference">
   <div class="panel-head"><h2>{{ term(_('What makes the difference'), 'm_explain') }}</h2></div>
   {% if m.rows %}
@@ -38,7 +54,7 @@
         <td>{{ _('Output') if r.side == 'out' else _('Input') }}</td>
         <td class="num">{{ r.books|money if r.books else '' }}</td><td class="num">{{ r.mydata|money if r.mydata else '' }}</td>
         <td class="num">{{ r.effect|money }}</td><td>{{ owner_label(r.owner) }}</td>
-        <td>{{ rules_tags(r.rules|join(',')) }}{% if not r.rules and r.other_month %}<span class="muted">{{ _('another month in myDATA') }}</span>{% endif %}</td></tr>
+        <td>{{ rules_tags(r.rules|join(',')) }}{% if r.explained %}<span class="chip explained">{{ _('Explained') }}</span>{% endif %}{% if not r.rules and r.other_month %}<span class="muted">{{ _('another month in myDATA') }}</span>{% endif %}</td></tr>
     {% endfor %}</tbody>
     <tfoot><tr><td colspan="5">{{ _('Difference') }}</td><td class="num">{{ v.diff|money }}</td><td colspan="2"></td></tr></tfoot>
   </table></div>

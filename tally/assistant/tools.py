@@ -272,7 +272,7 @@ def payables(days: int = 14) -> str:
                      f"{eur(sum(d['open'] for d in due))} in {len(due)} invoices."]
     out.append(table(due, [("DUEDATE", "due"), ("NAME", "supplier"), ("SUPINV", "their invoice"), ("FINCODE", "our entry"), ("open", "open")], 40))
     out.append("\nPer supplier:\n" + table(rows, [("code", "code"), ("name", "supplier"), ("balance", "owed"), ("due_7", "next 7 d"),
-                                                  ("due_14", "next 14 d"), ("due_30", "15-30 d"), ("later", "later")], 20))
+                                                  ("due_8_14", "8-14 d"), ("due_30", "15-30 d"), ("later", "later")], 20))
     return "\n".join(out)
 
 
